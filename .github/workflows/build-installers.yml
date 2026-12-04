@@ -373,3 +373,28 @@ jobs:
       - name: Restore runner ownership
         if: always()
         run: chown -hR --reference="$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+
+  notify-site:
+    needs: [version, publish]
+    if: needs.publish.result == 'success' && vars.ENABLE_SITE_NOTIFICATION == 'true'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/create-github-app-token@v1
+        id: site-token
+        with:
+          app-id: ${{ vars.SITE_APP_ID }}
+          private-key: ${{ secrets.SITE_APP_PRIVATE_KEY }}
+          owner: Les-Chauffagistes
+          repositories: chauffassistant-site
+      - uses: actions/github-script@v7
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          REVISION: ${{ needs.version.outputs.revision }}
+        with:
+          github-token: ${{ steps.site-token.outputs.token }}
+          script: |
+            await github.rest.repos.createDispatchEvent({
+              owner: 'Les-Chauffagistes', repo: 'chauffassistant-site',
+              event_type: 'installers-published',
+              client_payload: {version: process.env.VERSION, revision: process.env.REVISION},
+            });
