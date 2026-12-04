@@ -18,13 +18,13 @@ test("keyboard users can skip navigation and identify the current settings categ
   const categories = page.getByRole("navigation", {
     name: "Catégories des réglages",
   });
-  await categories.getByRole("button", { name: "Accès cloud" }).focus();
+  await categories.getByRole("button", { name: "Accès local" }).focus();
   await page.keyboard.press("Enter");
   await expect(
-    categories.getByRole("button", { name: "Accès cloud" }),
+    categories.getByRole("button", { name: "Accès local" }),
   ).toHaveAttribute("aria-current", "true");
   await expect(
-    page.getByRole("heading", { name: "Accès cloud", exact: true }),
+    page.getByRole("heading", { name: "Accès local", exact: true }),
   ).toBeVisible();
   expect(
     await page.evaluate(

@@ -13,7 +13,6 @@ import { PoolsPanel } from "./components/PoolsPanel";
 import { HistoryPanel } from "./components/HistoryPanel";
 import { SensorSourcesPanel } from "./components/SensorSourcesPanel";
 import { UpdatesPanel } from "./components/UpdatesPanel";
-import { CloudPanel } from "./components/CloudPanel";
 import { MinersPanel } from "./components/MinersPanel";
 import { LocalAccountPanel, LocalLogout } from "./components/LocalAuth";
 const settingsSections = [
@@ -60,10 +59,11 @@ const settingsSections = [
       "Associez vos capteurs Zigbee et gérez leur connexion à l’installation.",
   },
   {
-    name: "Accès cloud",
+    name: "Accès à distance",
     group: "Connexion",
+    disabled: true,
     description:
-      "Associez votre installation pour la consulter et la piloter à distance.",
+      "En cours de développement.",
   },
 ];
 const pageDescriptions: Record<string, string> = {
@@ -207,11 +207,9 @@ export default function App({ version }: { version: string }) {
         Aller au contenu principal
       </a>
       <aside>
-        <a className="brand" href="/">
-          <img src="/chauffagistes.png" alt="" />
-          <span>
-            ChauffAssistant<small>by Les Chauffagistes</small>
-          </span>
+        <a className="brand app-brand" href="/">
+          <span className="brand-mark"><img src="/chauffassistant.png" alt="ChauffAssistant" /></span>
+          <small><img src="/chauffagistes.png" alt="" /> by Les Chauffagistes</small>
         </a>
         <nav aria-label="Navigation principale">
           {[
@@ -238,7 +236,6 @@ export default function App({ version }: { version: string }) {
           ))}
         </nav>
         <LocalLogout />
-        <span className="local">En local</span>
       </aside>
       <main id="contenu" tabIndex={-1}>
         <header>
@@ -362,6 +359,8 @@ export default function App({ version }: { version: string }) {
                   <button
                     className={tab === item.name ? "active" : ""}
                     aria-current={tab === item.name ? "true" : undefined}
+                    disabled={item.disabled}
+                    title={item.disabled ? item.description : undefined}
                     aria-controls="settings-content"
                     onClick={() => {
                       setTab(item.name);
@@ -371,7 +370,7 @@ export default function App({ version }: { version: string }) {
                   >
                     <span className="settings-label">
                       <Icon name={item.name} />
-                      {item.name}
+                      {item.name}{item.disabled && <small>En développement</small>}
                     </span>
                     <span aria-hidden="true">→</span>
                   </button>
@@ -422,7 +421,6 @@ export default function App({ version }: { version: string }) {
               )}
               {tab === "Accès local" && <LocalAccountPanel />}
               {tab === "Mises à jour" && <UpdatesPanel />}
-              {tab === "Accès cloud" && <CloudPanel />}
               {tab === "Pools" && <PoolsPanel miners={equipment} />}
               {tab === "Mineurs" && (
                 <MinersPanel
@@ -449,7 +447,7 @@ export default function App({ version }: { version: string }) {
             <strong>ChauffAssistant</strong> · by Les Chauffagistes
           </span>
           <span>
-            Version {version} <span aria-hidden="true">·</span> Interface locale
+            Version {version}
           </span>
         </footer>
       </main>

@@ -35,7 +35,6 @@ test("updates require local confirmation and cloud carries its development label
   await page
     .getByRole("button", { name: "Rechercher une mise à jour" })
     .click();
-  await page.getByRole("button", { name: "Télécharger et vérifier" }).click();
   await expect(
     page.getByRole("button", { name: "Installer et redémarrer" }),
   ).toBeDisabled();
@@ -43,7 +42,7 @@ test("updates require local confirmation and cloud carries its development label
     page.getByText("Pour installer, ouvrez", { exact: false }),
   ).toBeVisible();
   expect(actions).not.toContain("/api/v1/updates/install");
-  await nav.getByRole("button", { name: "Accès cloud", exact: true }).click();
+  await expect(nav.getByRole("button", { name: /Accès à distance/ })).toBeDisabled();
   await expect(
     page.getByText("En développement", { exact: true }),
   ).toBeVisible();
@@ -84,7 +83,7 @@ test("local installation requires confirmation and locks once accepted", async (
     .click();
   const install = page.getByRole("button", { name: "Installer et redémarrer" });
   await expect(install).toBeDisabled();
-  await page.getByRole("button", { name: "Télécharger et vérifier" }).click();
+  await page.getByRole("button", { name: "Rechercher une mise à jour" }).click();
   page.once("dialog", (dialog) => dialog.dismiss());
   await install.click();
   expect(installations).toBe(0);

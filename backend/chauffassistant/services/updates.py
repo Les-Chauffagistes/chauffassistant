@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import re
 from urllib.parse import urlsplit
 
 from chauffassistant.distribution.releases import verify_file, verify_manifest, version_key
@@ -21,17 +22,19 @@ class Updates:
         self.channel = settings.update_channel
         self.lock = asyncio.Lock()
         self.last = None
+        self.manual = None
         self.client = None
 
     def status(self):
+        release = self.last or self.manual
         return {
             "current_version": self.version,
             "enabled": bool(self.base and self.public_key),
             "managed": self.managed,
             "platform": self.platform,
             "channel": self.channel,
-            "release": self.last,
-            "available": bool(self.last and version_key(self.last["version"]) > version_key(self.version)),
+            "release": release,
+            "available": bool(release and self.is_newer(release["version"])),
             "pending_install": (self.directory / "install-request.json").exists(),
             "result": read_json(self.directory / "result.json", None),
         }
@@ -55,7 +58,46 @@ class Updates:
             503,
         )
 
+    def is_newer(self, version):
+        try:
+            return version_key(version) > version_key(self.version)
+        except ValueError:
+            return False
+
+    async def check_public(self):
+        url = "https://api.github.com/repos/Les-Chauffagistes/chauffassistant/releases?per_page=20"
+        async with asyncio.timeout(15), self.client.get(url, allow_redirects=False) as response:
+            require(response.status == 200, "Impossible de consulter les versions GitHub", 502)
+            raw = bytearray()
+            async for chunk in response.content.iter_chunked(16_384):
+                raw.extend(chunk)
+                require(len(raw) <= 512_000, "Liste des versions trop volumineuse", 502)
+            releases = json.loads(raw)
+        versions = [
+            (release["tag_name"].removeprefix("server-v"), release.get("published_at", ""))
+            for release in releases
+            if not release.get("draft") and not release.get("prerelease")
+            and re.fullmatch(r"server-v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)", release.get("tag_name", ""))
+        ]
+        if versions:
+            version, published = max(versions, key=lambda item: version_key(item[0]))
+            self.manual = {
+                "version": version,
+                "published_at": published,
+                "url": f"https://github.com/Les-Chauffagistes/chauffassistant/releases/tag/server-v{version}",
+            }
+        else:
+            self.manual = None
+        return self.status()
+
     async def check(self):
+        if not (self.base and self.public_key and self.platform):
+            try:
+                return await self.check_public()
+            except APIError:
+                raise
+            except Exception as error:
+                raise APIError(502, "Impossible de consulter les versions GitHub") from error
         self.configured()
         require(not self.lock.locked(), "Une opération de mise à jour est déjà en cours", 409)
         async with self.lock:

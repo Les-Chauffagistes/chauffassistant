@@ -220,8 +220,8 @@ class LocalHandlers:
         if route == prefix + "/test" and method == "POST":
             return await manager.probe({k: v for k, v in body.items() if k != "id"}, body.get("id"))
         if route == prefix + "/dedicated" and method == "PUT":
-            require(not body.keys() - {"enabled"})
-            return await manager.set_dedicated(body.get("enabled"))
+            require(not body.keys() - {"enabled", "mqtt"})
+            return await manager.set_dedicated(body.get("enabled"), body.get("mqtt"))
         match = re.fullmatch(prefix + r"/([a-f0-9]{32})(?:/(candidates|discover|imports))?", route)
         if match:
             identifier, action = match.groups()

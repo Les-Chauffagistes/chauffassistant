@@ -440,6 +440,8 @@ def main():
         str(ROOT / "packaging"),
         "--collect-all",
         "chauff_cmn",
+        "--collect-all",
+        "amqtt",
         "--collect-submodules",
         "chauffassistant",
         "--collect-all",

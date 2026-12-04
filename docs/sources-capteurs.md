@@ -82,3 +82,33 @@ Les nouveaux adaptateurs utilisent `SensorProvider.run(emit, connected)` et sont
 - [deCONZ — Capteurs](https://dresden-elektronik.github.io/deconz-rest-doc/endpoints/sensors/)
 - [deCONZ — WebSocket](https://dresden-elektronik.github.io/deconz-rest-doc/endpoints/websocket/)
 - [Eclipse Paho — Client Python](https://eclipse.dev/paho/files/paho.mqtt.python/html/client.html)
+
+## Partager les mesures du dongle dédié par MQTT
+
+Configurez le serveur ChauffAssistant avec `MQTT_EXPORT_HOST` et, selon votre
+broker, `MQTT_EXPORT_PORT`, `MQTT_EXPORT_USERNAME`, `MQTT_EXPORT_PASSWORD`
+et `MQTT_EXPORT_TLS=true`. Le préfixe par défaut est `chauffassistant/zigbee`
+(`MQTT_EXPORT_TOPIC`). Le serveur publie uniquement les capteurs du dongle
+dédié et conserve leur horodatage de mesure. Il ne s’abonne à aucun topic de
+commande.
+
+Sur une autre installation, choisissez **Réseau existant → Zigbee2MQTT**,
+indiquez le même broker et le préfixe ci-dessus, puis découvrez et importez
+les sondes de température. Le mode MQTT générique permet aussi de lire les
+mesures d’énergie avec des correspondances adaptées. Pour le compte du second
+serveur, limitez les droits sur le broker à la lecture de ce préfixe.
+
+### Broker intégré
+
+Dans **Sources de capteurs → Réseau Zigbee dédié**, cochez **Partager les mesures
+du dongle via MQTT**, choisissez un port et saisissez un mot de passe de 12
+caractères minimum. Cette option est désactivée par défaut. Le broker démarre
+avec ChauffAssistant, s’arrête si le partage ou le dongle est désactivé et
+ne reçoit aucune commande. Le compte `capteurs` peut uniquement lire le flux
+`chauffassistant/zigbee/#`.
+
+Sur le second serveur, utilisez **Réseau existant → Zigbee2MQTT**, l’adresse
+LAN de ChauffAssistant, le port choisi, le compte `capteurs` et le préfixe
+`chauffassistant/zigbee`. Le broker intégré utilise MQTT sans TLS, à réserver
+au réseau local de confiance. Pour utiliser MQTT sur TLS, utilisez la
+publication vers un broker externe configuré à cet effet.

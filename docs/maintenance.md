@@ -128,3 +128,12 @@ L’interface affiche ces détails dans les événements de l’historique. Le c
 Le serveur Next.js doit démarrer avec le préchargement `audit-peer.cjs` (déjà inclus dans `npm start`, `npm run dev` et le Dockerfile). Ce module remplace l’en-tête d’audit par l’adresse du socket TCP, puis le proxy transmet cette valeur au backend. Le backend ne l’utilise que depuis un pair loopback ; les en-têtes `X-Forwarded-For` fournis par un client ne sont pas considérés comme une preuve. Derrière un proxy supplémentaire, l’adresse peut être celle de ce proxy. Un processus local compromis reste capable de falsifier des traces ; ceci n’est pas un journal inviolable.
 
 Pour le service systemd personnel, utiliser `node --require ./audit-peer.cjs server.js` dans le répertoire `.next/standalone`. Sans le préchargement, le backend verra uniquement le pair du proxy. Les détails manquants des anciens événements ne peuvent pas être reconstitués rétroactivement.
+
+## HTTPS sur une installation autonome
+
+Le serveur web standalone accepte `HTTPS_CERT_FILE` et `HTTPS_KEY_FILE`.
+Indiquez les chemins d’un certificat PEM et de sa clé privée et redémarrez
+le frontend. Pour un certificat auto-signé, incluez le nom d’hôte ou l’adresse
+IP dans les SAN et importez le certificat dans les appareils de confiance.
+Gardez la clé privée sur la machine serveur. Sans ces variables, l’interface
+démarre en HTTP comme auparavant.

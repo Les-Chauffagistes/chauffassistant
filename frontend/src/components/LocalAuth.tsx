@@ -60,7 +60,7 @@ export function LocalAuthGate({
       ) : (
         <main className="auth-screen">
           <section className="panel auth-card" aria-labelledby="auth-title">
-            <p className="eyebrow">ChauffAssistant · by Les Chauffagistes</p>
+            <div className="brand app-brand auth-brand"><span className="brand-mark"><img src="/chauffassistant.png" alt="ChauffAssistant" /></span><small><img src="/chauffagistes.png" alt="" /> by Les Chauffagistes</small></div>
             {!status ? (
               <>
                 <h1 id="auth-title">Connexion au serveur local</h1>
@@ -92,7 +92,7 @@ export function LocalAuthGate({
             )}
           </section>
           <footer className="app-footer">
-            Version {version} · Interface locale
+            Version {version}
           </footer>
         </main>
       )}

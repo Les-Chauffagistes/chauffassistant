@@ -49,8 +49,65 @@ type Sample = {
   duplicate?: boolean;
   imported?: boolean;
 };
+type MqttShare = {
+  enabled: boolean;
+  port: number;
+  password_set: boolean;
+  username: string;
+  topic: string;
+  listening: boolean;
+  error: string;
+};
+
+function MqttShareForm({
+  config, busy, onSave, setup = false,
+}: {
+  config?: MqttShare;
+  busy: boolean;
+  onSave: (value: { enabled: boolean; port: number; password: string }) => void;
+  setup?: boolean;
+}) {
+  const [enabled, setEnabled] = useState(config?.enabled ?? false);
+  const [port, setPort] = useState(String(config?.port ?? 1883));
+  const [password, setPassword] = useState("");
+  return (
+    <form onSubmit={(event) => {
+      event.preventDefault();
+      onSave({ enabled, port: Number(port), password });
+      setPassword("");
+    }}>
+      <label className="check-label">
+        <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
+        {" "}Partager les mesures du dongle via MQTT
+      </label>
+      {enabled && (
+        <>
+          <p>ChauffAssistant héberge le broker. Les autres installations consultent les mesures sur le réseau local.</p>
+          <div className="two">
+            <label>Port MQTT
+              <input type="number" min="1024" max="65535" required value={port} onChange={(event) => setPort(event.target.value)} />
+            </label>
+            <label>Mot de passe MQTT
+              <input type="password" autoComplete="new-password" minLength={12} maxLength={128}
+                required={!config?.password_set} value={password}
+                placeholder={config?.password_set ? "Laisser vide pour conserver" : undefined}
+                onChange={(event) => setPassword(event.target.value)} />
+            </label>
+          </div>
+          <p className="muted">Utilisateur <code>{config?.username || "capteurs"}</code> · Préfixe <code>{config?.topic || "chauffassistant/zigbee"}</code></p>
+        </>
+      )}
+      {config?.error && <p role="status">{config.error}</p>}
+      {config?.listening && <p className="notice">Partage MQTT actif sur le port {config.port}.</p>}
+      <button className="outline" type="submit" disabled={busy}>
+        {setup ? "Configurer le dongle dédié" : "Enregistrer le partage MQTT"}
+      </button>
+    </form>
+  );
+}
+
 type View = {
-  dedicated: ZigbeeStatus & { enabled: boolean };
+  dedicated: ZigbeeStatus & { enabled: boolean; mqtt?: MqttShare };
   sources: Source[];
 };
 const methods: Record<string, string> = {
@@ -643,19 +700,12 @@ export function SensorSourcesPanel({
               Le coordinateur utilise le réseau et les appareils déjà configurés
               ; aucun nouveau réseau n’est créé à leur place.
             </p>
-            <button
-              disabled={busy}
-              onClick={() =>
-                void action(async () => {
-                  await api("/api/v1/sensor-sources/dedicated", "PUT", {
-                    enabled: true,
-                  });
-                  setAdding(false);
-                })
-              }
-            >
-              Configurer le dongle dédié
-            </button>
+            <MqttShareForm setup config={view?.dedicated.mqtt} busy={busy} onSave={(mqtt) =>
+              void action(async () => {
+                await api("/api/v1/sensor-sources/dedicated", "PUT", { enabled: true, mqtt });
+                setAdding(false);
+              })
+            } />
             <button className="outline" onClick={() => setAdding(false)}>
               Annuler
             </button>
@@ -709,6 +759,14 @@ export function SensorSourcesPanel({
           {view.dedicated.enabled ? (
             <>
               <CoordinatorPanel status={status} />
+              {!(adding && mode === "dedicated") && (
+                <MqttShareForm key={String(view.dedicated.mqtt?.enabled)} config={view.dedicated.mqtt} busy={busy} onSave={(mqtt) =>
+                  void action(async () => {
+                    await api("/api/v1/sensor-sources/dedicated", "PUT", { enabled: true, mqtt });
+                    setMessage("Réglages du partage MQTT enregistrés.");
+                  })
+                } />
+              )}
               <p>{status.notice || status.error}</p>
               <div className="actions">
                 <button

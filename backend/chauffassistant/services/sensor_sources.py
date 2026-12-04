@@ -15,6 +15,7 @@ from chauffassistant.models.sensor_sources import (
     validate,
 )
 from chauffassistant.repositories.storage import EncryptedSettings
+from chauffassistant.services.mqtt_broker import TOPIC, USERNAME, SensorBroker
 from chauffassistant.services.sensors import Sensors
 
 
@@ -23,7 +24,11 @@ class SensorManager(Sensors):
         super().__init__(directory, stale_after, **kwargs)
         self.source_store = EncryptedSettings(self.directory / "sources")
         self.sources = self.source_store.get("sources").get("items", {})
-        self.dedicated_enabled = self.source_store.get("dedicated").get("enabled", True)
+        dedicated = self.source_store.get("dedicated")
+        self.dedicated_enabled = dedicated.get("enabled", True)
+        self.mqtt = {"enabled": False, "port": 1883, "password": ""} | dedicated.get("mqtt", {})
+        self.mqtt_broker = None
+        self.mqtt_error = ""
         self.readings, self.connections, self.errors = {}, {}, {}
         self.jobs, self.usb_task = {}, None
         self.running = False
@@ -45,7 +50,7 @@ class SensorManager(Sensors):
 
     def source_status(self):
         return {
-            "dedicated": {"mode": "dedicated", "enabled": self.dedicated_enabled, **super().status()},
+            "dedicated": {"mode": "dedicated", "enabled": self.dedicated_enabled, **super().status(), "mqtt": self.mqtt_status()},
             "sources": [self.public_source(key) for key in self.sources],
         }
 
@@ -104,18 +109,71 @@ class SensorManager(Sensors):
             self.notify()
             return {"ok": True}
 
-    async def set_dedicated(self, enabled):
+    def mqtt_status(self):
+        return {
+            "enabled": self.mqtt["enabled"],
+            "port": self.mqtt["port"],
+            "password_set": bool(self.mqtt["password"]),
+            "username": USERNAME,
+            "topic": TOPIC,
+            "listening": self.mqtt_broker is not None,
+            "error": self.mqtt_error,
+        }
+
+    async def replace_mqtt(self, config, dedicated):
+        if self.mqtt_broker:
+            await self.mqtt_broker.close()
+            self.mqtt_broker = None
+        self.mqtt_error = ""
+        if self.running and dedicated and config["enabled"]:
+            broker = SensorBroker(self, config)
+            try:
+                await broker.start()
+            except Exception:
+                self.mqtt_error = "Le broker MQTT n’a pas démarré. Vérifiez que le port est libre."
+                raise APIError(409, self.mqtt_error) from None
+            self.mqtt_broker = broker
+
+    def prepare_mqtt(self, config):
+        require(isinstance(config, dict) and not config.keys() - {"enabled", "port", "password"}, "Partage MQTT invalide")
+        value = self.mqtt | config
+        require(type(value["enabled"]) is bool, "Activation MQTT invalide")
+        require(type(value["port"]) is int and 1024 <= value["port"] <= 65535, "Port MQTT invalide (1024 à 65535)")
+        password = value["password"]
+        require(isinstance(password, str) and len(password) <= 128 and "\x00" not in password, "Mot de passe MQTT invalide")
+        value["password"] = password or self.mqtt["password"]
+        require(not value["enabled"] or 12 <= len(value["password"]) <= 128,
+                "Le partage MQTT nécessite un mot de passe de 12 à 128 caractères")
+        return value
+
+    async def set_dedicated(self, enabled, mqtt_config=None):
         require(type(enabled) is bool, "Activation invalide")
         async with self.source_lock:
-            self.source_store.update("dedicated", {"enabled": enabled})
-            self.dedicated_enabled = enabled
-            if self.usb_task:
-                self.usb_task.cancel()
-                await asyncio.gather(self.usb_task, return_exceptions=True)
-                self.usb_task = None
-            self.connected = False
-            if self.running and enabled:
-                self.usb_task = asyncio.create_task(super().run())
+            config = self.prepare_mqtt(mqtt_config) if mqtt_config is not None else self.mqtt
+            changed = enabled != self.dedicated_enabled
+            if changed or config != self.mqtt or self.mqtt_error:
+                try:
+                    await self.replace_mqtt(config, enabled)
+                    self.source_store.update("dedicated", {"enabled": enabled, "mqtt": config})
+                except (APIError, OSError):
+                    if self.mqtt["enabled"] and self.dedicated_enabled:
+                        try:
+                            await self.replace_mqtt(self.mqtt, True)
+                        except APIError:
+                            pass
+                    elif self.mqtt_broker:
+                        await self.replace_mqtt(self.mqtt, False)
+                    raise
+            self.mqtt = config
+            if changed:
+                self.dedicated_enabled = enabled
+                if self.usb_task:
+                    self.usb_task.cancel()
+                    await asyncio.gather(self.usb_task, return_exceptions=True)
+                    self.usb_task = None
+                self.connected = False
+                if self.running and enabled:
+                    self.usb_task = asyncio.create_task(super().run())
             self.notify()
             return self.source_status()
 
@@ -343,12 +401,19 @@ class SensorManager(Sensors):
         try:
             if self.dedicated_enabled:
                 self.usb_task = asyncio.create_task(super().run())
+            try:
+                await self.replace_mqtt(self.mqtt, self.dedicated_enabled)
+            except APIError:
+                pass  # Sharing failure does not interrupt the coordinator.
             for identifier, config in self.sources.items():
                 if config["enabled"]:
                     self.jobs[identifier] = asyncio.create_task(self.run_source(identifier))
             await asyncio.Event().wait()
         finally:
             self.running = False
+            if self.mqtt_broker:
+                await self.mqtt_broker.close()
+                self.mqtt_broker = None
             jobs = list(self.jobs.values()) + ([self.usb_task] if self.usb_task else [])
             for task in jobs:
                 task.cancel()

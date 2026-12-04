@@ -12,6 +12,7 @@ from chauffassistant.middlewares.local_auth import authentication
 from chauffassistant.services.agent import Agent
 from chauffassistant.services.heating import Heating
 from chauffassistant.services.local import Local
+from chauffassistant.services.mqtt_export import publish_sensors
 from chauffassistant.settings import Settings
 from chauffassistant.v1.handlers.local import LocalHandlers
 
@@ -57,6 +58,8 @@ def create_local_app(service=None, *, settings=None, background=True):
                         service.discover_on_start(),
                     )
                 ]
+                if service.settings.mqtt_export_host:
+                    tasks.append(asyncio.create_task(publish_sensors(service.sensors, service.settings)))
                 if service.agent:
                     tasks.append(asyncio.create_task(service.agent.run()))
             try:

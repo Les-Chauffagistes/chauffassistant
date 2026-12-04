@@ -8,7 +8,7 @@ type Status = {
   available: boolean;
   platform: string;
   channel: string;
-  release: { version: string; published_at: string } | null;
+  release: { version: string; published_at: string; url?: string } | null;
   pending_install: boolean;
   result: { success: boolean; error?: string } | null;
 };
@@ -17,14 +17,14 @@ export function UpdatesPanel() {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [message, setMessage] = useState(""),
-    [downloaded, setDownloaded] = useState(false);
+    [checked, setChecked] = useState(false);
   async function refresh() {
     setStatus(await api<Status>("/api/v1/updates"));
   }
   useEffect(() => {
     void refresh().catch((e) => setError(String(e)));
   }, []);
-  async function action(kind: "check" | "download" | "install") {
+  async function action(kind: "check" | "install") {
     if (
       kind === "install" &&
       !confirm(
@@ -36,6 +36,7 @@ export function UpdatesPanel() {
     setError("");
     setMessage("");
     try {
+      if (kind === "install") await api("/api/v1/updates/download", "POST", {});
       const result = await api<Status & { message?: string }>(
         "/api/v1/updates/" + kind,
         "POST",
@@ -43,22 +44,16 @@ export function UpdatesPanel() {
       );
       if (kind === "check") {
         setStatus(result);
-        setDownloaded(false);
+        setChecked(true);
         setMessage(
           result.available
             ? "Une nouvelle version est disponible."
             : "Votre serveur est à jour.",
         );
       }
-      if (kind === "download") {
-        setDownloaded(true);
-        setMessage(
-          "Installateur téléchargé, signature et empreinte vérifiées.",
-        );
-      }
       if (kind === "install") {
         setStatus((old) => (old ? { ...old, pending_install: true } : old));
-        setDownloaded(false);
+        setChecked(false);
         setMessage(
           result.message ||
             "Installation demandée. Rechargez la page après le redémarrage.",
@@ -107,49 +102,23 @@ export function UpdatesPanel() {
               <dd>{status.release?.version || "Pas encore recherchée"}</dd>
             </div>
           </dl>
-          {!status.enabled ? (
-            <p className="notice">
-              Cette installation de développement n’utilise pas encore les
-              installateurs officiels. Les mises à jour automatiques sont
-              désactivées.
-            </p>
-          ) : (
-            <div className="actions">
-              <button
-                className="outline"
-                disabled={busy || status.pending_install}
-                onClick={() => void action("check")}
-              >
-                {busy ? "Opération en cours…" : "Rechercher une mise à jour"}
-              </button>
-              <button
-                className="outline"
-                disabled={busy || !status.available || status.pending_install}
-                onClick={() => void action("download")}
-              >
-                Télécharger et vérifier
-              </button>
-              <button
-                className="primary"
-                disabled={
-                  busy ||
-                  !downloaded ||
-                  !status.managed ||
-                  !status.can_install ||
-                  status.pending_install
-                }
-                onClick={() => void action("install")}
-              >
-                Installer et redémarrer
-              </button>
-            </div>
-          )}
-          {!status.can_install && (
-            <p className="muted">
-              Pour installer, ouvrez http://localhost:5173 directement sur la
-              machine serveur. Depuis cet appareil, vous pouvez consulter et
-              télécharger les versions.
-            </p>
+          <div className="actions">
+            <button className="outline" disabled={busy || status.pending_install} onClick={() => void action("check")}>
+              {busy ? "Opération en cours…" : "Rechercher une mise à jour"}
+            </button>
+            <button className="primary"
+              disabled={busy || !checked || !status.available || !status.enabled || !status.managed || !status.can_install || status.pending_install}
+              onClick={() => void action("install")}>
+              Installer et redémarrer
+            </button>
+            {checked && status.available && status.release?.url && (
+              <a href={status.release.url}>Télécharger depuis GitHub</a>
+            )}
+          </div>
+          {!status.enabled || !status.managed ? (
+            <p className="muted">L’installation depuis cette interface nécessite un installateur signé et un serveur installé avec le paquet officiel.</p>
+          ) : !status.can_install && (
+            <p className="muted">Pour installer, ouvrez ChauffAssistant sur localhost, directement sur la machine serveur.</p>
           )}
           {status.result && (
             <p className={status.result.success ? "notice" : "error"}>
@@ -161,11 +130,6 @@ export function UpdatesPanel() {
           )}
         </>
       )}
-      <p className="muted">
-        Aucune installation automatique en arrière-plan : vous confirmez chaque
-        mise à jour. Les installateurs doivent être signés par la clé de
-        publication reconnue par votre serveur.
-      </p>
     </section>
   );
 }

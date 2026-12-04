@@ -228,3 +228,11 @@ input:not([type="range"]), select, textarea { background-color: var(--bg-main); 
 .source-candidate small { display: block; color: var(--text-muted); overflow-wrap: anywhere; }
 .sensor-source-form fieldset { min-width: 0; }
 .sensor-source-form .actions { flex-wrap: wrap; }
+
+.app-brand { align-items: flex-start; flex-direction: column; gap: 1px; }
+.app-brand .brand-mark { display: grid; align-content: center; overflow: hidden; width: 178px; aspect-ratio: 5.2; }
+.app-brand .brand-mark img { width: 100%; height: auto; object-fit: contain; }
+.app-brand small { display: inline-flex; align-items: center; gap: 5px; }
+.app-brand small img { width: 14px; height: 14px; object-fit: contain; }
+.auth-brand { margin-bottom: 16px; }
+.settings-label small { font-size: .68rem; }

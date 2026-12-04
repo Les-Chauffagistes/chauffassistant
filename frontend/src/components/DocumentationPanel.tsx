@@ -111,7 +111,7 @@ const guides = [
     title: "Associer l’accès à distance",
     icon: "Accès cloud",
     intro:
-      "Dans Réglages → Accès cloud, associez l’installation à votre compte pour l’utiliser depuis l’extérieur, lorsque cet accès est disponible pour votre compte.",
+      "L’accès à distance est en cours de développement.",
     steps: [
       "Connectez votre compte Chauffagistes dans l’application mobile et récupérez un code d’association.",
       "Vérifiez l’adresse du cloud, donnez un nom à l’installation et saisissez le code. Il expire après 10 minutes.",

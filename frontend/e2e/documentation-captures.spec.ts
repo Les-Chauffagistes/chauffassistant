@@ -163,15 +163,6 @@ test("generate documentation screenshots with demonstration data only", async ({
     page.locator(".chart-viewport"),
     page.getByRole("button", { name: "Exporter en CSV", exact: true }),
   ]);
-  await settings("Accès cloud");
-  await capture("cloud", [
-    page.getByLabel("Adresse du cloud"),
-    page.getByLabel("Code d’association"),
-    page.getByRole("button", {
-      name: "Associer cette installation",
-      exact: true,
-    }),
-  ]);
   await writeFile(
     "src/lib/documentation-captures.json",
     JSON.stringify(captures, null, 2) + "\n",

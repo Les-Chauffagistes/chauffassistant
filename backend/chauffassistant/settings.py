@@ -34,6 +34,12 @@ class Settings(BaseSettings):
     zigbee_rtscts: bool = False
     zigbee_node: str = "node"
     zigbee_script: Path = Path("zigbee/bridge.mjs")
+    mqtt_export_host: str = ""
+    mqtt_export_port: int = Field(default=1883, ge=1, le=65535)
+    mqtt_export_topic: str = Field(default="chauffassistant/zigbee", pattern=r"^[^+\x00#\r\n]+$")
+    mqtt_export_tls: bool = False
+    mqtt_export_username: str = ""
+    mqtt_export_password: SecretStr = SecretStr("")
     ssh_known_hosts: Path = Field(default_factory=lambda: Path.home() / ".config/chauffassistant/known_hosts")
     open_meteo_api_key: SecretStr = SecretStr("")
 
