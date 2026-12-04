@@ -11,7 +11,7 @@ def choose(base, tags, *, preview=False, run=1):
     if preview:
         return base + f"-dev.{int(run)}"
     current = tuple(map(int, base.split(".")))
-    versions = [current, (0, 2, 8)]
+    versions = [current]
     for tag in tags:
         if re.fullmatch(r"server-v[0-9]+\.[0-9]+\.[0-9]+", tag):
             versions.append(tuple(map(int, tag.removeprefix("server-v").split("."))))
@@ -26,4 +26,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     base = json.loads(Path(".release-please-manifest.json").read_text())["."]
     tags = subprocess.check_output(["git", "tag", "--list", "server-v*"], text=True).splitlines()
+    # Published installer versions from before the public repository migration.
+    if not args.preview:
+        tags.append("server-v0.2.8")
     print(choose(base, tags, preview=args.preview, run=args.run))
