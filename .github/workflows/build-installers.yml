@@ -135,11 +135,32 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends \
             ca-certificates curl git tar xz-utils file build-essential binutils pkg-config \
-            libssl3 libffi8 libbz2-1.0 libreadline8 libsqlite3-0 liblzma5 \
-            libncursesw6 libgdbm6 libgdbm-compat4 libexpat1 zlib1g libuuid1 \
+            libssl-dev libffi-dev libbz2-dev libreadline-dev libsqlite3-dev liblzma-dev \
+            libncurses-dev libgdbm-dev libgdbm-compat-dev libexpat1-dev zlib1g-dev uuid-dev \
             libgirepository1.0-dev libcairo2-dev gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1
-          # Keep CPython’s compiled prefix; this path is private to the container, not /__t from the host.
-          echo "AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache" >> "$GITHUB_ENV"
+      - name: Build CPython against Ubuntu 22.04 libraries
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          # The hosted toolcache can contain binaries linked against a newer glibc.
+          version=3.13.18
+          archive="Python-$version.tar.xz"
+          build_dir=$(mktemp -d)
+          trap 'rm -rf "$build_dir"' EXIT
+          cd "$build_dir"
+          curl -fsSLo "$archive" "https://www.python.org/ftp/python/$version/$archive"
+          echo "abb0102e6d4ae027509bcb82327d9dd85515b44a3ba8ad538cfc5e9847029f68  $archive" | sha256sum --check
+          tar -xf "$archive"
+          cd "Python-$version"
+          prefix="/opt/chauffassistant-python"
+          ./configure --prefix="$prefix" --enable-shared --with-ensurepip=install
+          make -j"$(nproc)"
+          LD_LIBRARY_PATH="$PWD" make install
+          echo "$prefix/lib" > /etc/ld.so.conf.d/chauffassistant-python.conf
+          ldconfig
+          "$prefix/bin/python3" -c 'import bz2, ctypes, lzma, sqlite3, ssl, venv; print(ssl.OPENSSL_VERSION)'
+          ln -s python3 "$prefix/bin/python"
+          echo "$prefix/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.version.outputs.revision }}
@@ -147,10 +168,6 @@ jobs:
       - name: Trust container workspace
         if: runner.os == 'Linux'
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - uses: actions/setup-python@v5
-        if: runner.os == 'Linux'
-        with:
-          python-version: '3.13'
       - uses: astral-sh/setup-uv@v7
         if: runner.os == 'Windows'
         with:
