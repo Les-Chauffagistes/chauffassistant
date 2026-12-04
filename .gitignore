@@ -1,0 +1,30 @@
+node_modules/
+dist/
+.env
+config/ssh_known_hosts
+.zigbee.env
+.zigbee-runtime/
+__pycache__/
+.zigbee-direct.env
+frontend/test-results/
+frontend/playwright-report/
+coverage.out
+artifacts/
+
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+backend/build/
+
+.next/
+*.tsbuildinfo
+frontend/next-env.d.ts
+
+# Installers are injected by CI into the website image, never versioned.
+website/distribution/*
+!website/distribution/.gitkeep
+
+# Historical local checkouts after repository separation.
+/website/
+/mobile/

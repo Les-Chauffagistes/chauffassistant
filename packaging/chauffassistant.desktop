@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=ChauffAssistant
+Comment=État du serveur et accès à ChauffAssistant
+Exec=/opt/chauffassistant/chauffassistant --tray
+Icon=network-server
+Terminal=false
+Categories=Utility;

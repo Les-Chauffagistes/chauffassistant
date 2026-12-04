@@ -1,0 +1,173 @@
+name: Local server Docker images
+
+on:
+  workflow_run:
+    workflows: [Local server installers]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release existante à publier sur GHCR (ex. server-v0.2.7), sans reconstruire les installateurs'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: local-server-docker-images
+  cancel-in-progress: false
+
+jobs:
+  select:
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-24.04
+    container: node:22-bookworm
+    outputs:
+      required: ${{ steps.release.outputs.required }}
+      version: ${{ steps.release.outputs.version }}
+      revision: ${{ steps.release.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Trust container workspace
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Resolve the published server release
+        id: release
+        uses: actions/github-script@v7
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        with:
+          script: |
+            const {selectRelease} = require('./scripts/docker-release.cjs');
+            const automatic = context.eventName === 'workflow_run';
+            if (automatic) {
+              const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
+                ...context.repo, run_id: context.payload.workflow_run.id, filter: 'latest', per_page: 100,
+              });
+              if (!jobs.some(job => job.name === 'publish' && job.conclusion === 'success')) {
+                core.setOutput('required', 'false');
+                await core.summary.addRaw('Installateurs réutilisés : aucun build Docker déclenché.').write();
+                return;
+              }
+            }
+            const releases = await github.paginate(github.rest.repos.listReleases, {...context.repo, per_page: 100});
+            const {release, version} = selectRelease(releases, automatic
+              ? {revision: context.payload.workflow_run.head_sha}
+              : {tag: process.env.RELEASE_TAG});
+            const {data: commit} = await github.rest.repos.getCommit({...context.repo, ref: release.tag_name});
+            if (automatic && commit.sha !== context.payload.workflow_run.head_sha) {
+              throw new Error('Release tag does not match the tested installer revision');
+            }
+            core.setOutput('required', 'true');
+            core.setOutput('version', version);
+            core.setOutput('revision', commit.sha);
+            await core.summary.addRaw(`Docker ${version} depuis ${commit.sha}. Les installateurs existants sont conservés.`).write();
+      - name: Restore runner ownership
+        if: always()
+        run: chown -hR --reference="$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+
+  images:
+    name: Publish versioned server images
+    needs: select
+    if: needs.select.outputs.required == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Restore workspace permissions before checkout
+        shell: bash
+        run: |
+          docker run --rm --network none --user 0:0 \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/workspace" \
+            --entrypoint chown python:3.13-bookworm \
+            -hR "$(id -u):$(id -g)" /workspace
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.select.outputs.revision }}
+          persist-credentials: false
+      - name: Set the bundled frontend version
+        uses: actions/github-script@v7
+        env:
+          VERSION: ${{ needs.select.outputs.version }}
+        with:
+          script: |
+            const fs = require('node:fs');
+            const version = process.env.VERSION;
+            if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Invalid server version');
+            // Match the metadata override used by the native installer build.
+            for (const name of ['package.json', 'package-lock.json']) {
+              const path = `frontend/${name}`;
+              const data = JSON.parse(fs.readFileSync(path, 'utf8'));
+              data.version = version;
+              if (data.packages) data.packages[''].version = version;
+              fs.writeFileSync(path, JSON.stringify(data, null, 2) + '\n');
+            }
+      - name: Registry repository
+        id: image
+        env:
+          REPOSITORY: ${{ github.repository }}
+        shell: bash
+        run: echo "base=ghcr.io/${REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        id: backend
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64
+          tags: ${{ steps.image.outputs.base }}-backend:${{ needs.select.outputs.version }}
+          build-args: |
+            VERSION=${{ needs.select.outputs.version }}
+            REVISION=${{ needs.select.outputs.revision }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.select.outputs.version }}
+            org.opencontainers.image.revision=${{ needs.select.outputs.revision }}
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        id: frontend
+        with:
+          context: frontend
+          push: true
+          platforms: linux/amd64
+          tags: ${{ steps.image.outputs.base }}-frontend:${{ needs.select.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.select.outputs.version }}
+            org.opencontainers.image.revision=${{ needs.select.outputs.revision }}
+      - name: Check whether this release is still the newest stable
+        id: latest
+        uses: actions/github-script@v7
+        env:
+          VERSION: ${{ needs.select.outputs.version }}
+        with:
+          script: |
+            // The source checkout may predate this workflow/helper (manual backfill).
+            const releases = await github.paginate(github.rest.repos.listReleases, {...context.repo, per_page: 100});
+            const versions = releases.filter(r => !r.draft && !r.prerelease)
+              .map(r => /^server-v(\d+\.\d+\.\d+)$/.exec(r.tag_name)?.[1]).filter(Boolean);
+            const compare = (a, b) => {
+              const x = a.split('.').map(Number), y = b.split('.').map(Number);
+              return x[0] - y[0] || x[1] - y[1] || x[2] - y[2];
+            };
+            versions.sort(compare);
+            core.setOutput('promote', String(versions.at(-1) === process.env.VERSION));
+      - name: Update latest only after both images succeeded
+        if: steps.latest.outputs.promote == 'true'
+        env:
+          IMAGE_BASE: ${{ steps.image.outputs.base }}
+          BACKEND_DIGEST: ${{ steps.backend.outputs.digest }}
+          FRONTEND_DIGEST: ${{ steps.frontend.outputs.digest }}
+        run: |
+          docker buildx imagetools create --tag "$IMAGE_BASE-backend:latest" "$IMAGE_BASE-backend@$BACKEND_DIGEST"
+          docker buildx imagetools create --tag "$IMAGE_BASE-frontend:latest" "$IMAGE_BASE-frontend@$FRONTEND_DIGEST"

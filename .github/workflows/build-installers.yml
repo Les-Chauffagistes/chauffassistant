@@ -1,0 +1,375 @@
+name: Local server installers
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: local-server-distribution
+  cancel-in-progress: false
+
+jobs:
+  version:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    container: python:3.13-bookworm
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      revision: ${{ steps.version.outputs.revision }}
+      required: ${{ steps.inputs.outputs.required }}
+      release_id: ${{ steps.draft.outputs.release_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Trust container workspace
+        if: runner.os == 'Linux'
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.20.0'
+      - name: Check for already published installer inputs
+        id: inputs
+        uses: actions/github-script@v7
+        env:
+          RELEASE_PUBLIC_KEY: ${{ vars.RELEASE_PUBLIC_KEY }}
+          RELEASE_BASE_URL: ${{ vars.RELEASE_BASE_URL }}
+          SIGNED_UPDATES: ${{ secrets.RELEASE_SIGNING_KEY != '' && vars.RELEASE_PUBLIC_KEY != '' && vars.RELEASE_BASE_URL != '' }}
+        with:
+          script: |
+            const {fingerprint, reusable} = require('./scripts/distribution/build-inputs.cjs');
+            const configuration = {
+              baseUrl: process.env.RELEASE_BASE_URL,
+              publicKey: process.env.RELEASE_PUBLIC_KEY,
+              signedUpdates: process.env.SIGNED_UPDATES === 'true',
+            };
+            const hash = fingerprint(process.cwd(), configuration);
+            core.setOutput('fingerprint', hash);
+            let existing;
+            for await (const {data} of github.paginate.iterator(github.rest.repos.listReleases, {...context.repo, per_page:100})) {
+              existing = data.find(release => reusable(release, hash, configuration));
+              if (existing) break;
+            }
+            core.setOutput('required', existing ? 'false' : 'true');
+            await core.summary.addRaw(existing
+              ? `Installateurs inchangés et déjà publiés : ${existing.tag_name}. Aucun build ni publication.`
+              : 'Nouveaux inputs ou installateurs absents : construction des installateurs Windows et Linux.').write();
+      - id: version
+        if: steps.inputs.outputs.required == 'true'
+        shell: bash
+        run: |
+          VERSION=$(python3 scripts/distribution/version.py)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Prepare unpublished installer release
+        id: draft
+        if: steps.inputs.outputs.required == 'true'
+        uses: actions/github-script@v7
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          REVISION: ${{ steps.version.outputs.revision }}
+          BUILD_FINGERPRINT: ${{ steps.inputs.outputs.fingerprint }}
+        with:
+          script: |
+            const {marker} = require('./scripts/distribution/build-inputs.cjs');
+            const version = process.env.VERSION;
+            const tag = `server-build-${version}-${context.runId}`;
+            const releases = await github.paginate(github.rest.repos.listReleases, {...context.repo, per_page:100});
+            let release = releases.find(candidate => candidate.tag_name === tag);
+            if (!release) {
+              ({data: release} = await github.rest.repos.createRelease({...context.repo,
+                tag_name:tag,target_commitish:process.env.REVISION,
+                name:`ChauffAssistant Server ${version}`,draft:true,prerelease:version.includes('-'),
+                body:'Serveur local Windows x64 et Linux amd64. Installateurs macOS bientôt disponibles. Cloud en développement.\n\n' + marker(process.env.BUILD_FINGERPRINT)}));
+            }
+            if (!release.draft || release.target_commitish !== process.env.REVISION ||
+                !release.body?.includes(marker(process.env.BUILD_FINGERPRINT))) {
+              throw new Error('Installer draft does not match the build inputs');
+            }
+            core.setOutput('release_id', String(release.id));
+      - name: Restore runner ownership
+        if: always()
+        run: chown -hR --reference="$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+
+  build:
+    if: needs.version.outputs.required == 'true'
+    needs: version
+    # macOS PKG builds are paused. Restore both architectures when packaging resumes.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: '["ubuntu-24.04"]'
+            container: ubuntu:22.04
+            platform: linux-x64
+            suffix: deb
+          - runner: '["windows-2022"]'
+            container: ''
+            platform: windows-x64
+            suffix: exe
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ fromJSON(matrix.runner) }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 40
+    permissions:
+      contents: write
+    env:
+      # setup-python starts a child PowerShell to install Python on a cache miss.
+      PSExecutionPolicyPreference: ${{ matrix.platform == 'windows-x64' && 'RemoteSigned' || '' }}
+    steps:
+      - name: Prepare isolated Ubuntu 22.04 Linux builder
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl git tar xz-utils file build-essential binutils pkg-config \
+            libssl3 libffi8 libbz2-1.0 libreadline8 libsqlite3-0 liblzma5 \
+            libncursesw6 libgdbm6 libgdbm-compat4 libexpat1 zlib1g libuuid1 \
+            libgirepository1.0-dev libcairo2-dev gir1.2-gtk-3.0 gir1.2-ayatanaappindicator3-0.1
+          # Keep CPython’s compiled prefix; this path is private to the container, not /__t from the host.
+          echo "AGENT_TOOLSDIRECTORY=/opt/hostedtoolcache" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.revision }}
+          persist-credentials: false
+      - name: Trust container workspace
+        if: runner.os == 'Linux'
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Linux'
+        with:
+          python-version: '3.13'
+      - uses: astral-sh/setup-uv@v7
+        if: runner.os == 'Windows'
+        with:
+          version: '0.11.8'
+          enable-cache: false
+      - name: Install portable CPython on Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        env:
+          UV_PYTHON_NO_REGISTRY: '1'
+        run: |
+          uv python install 3.13
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $pythonExe = uv python find --managed-python 3.13
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $pythonExe --version
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $pythonDir = Split-Path -Parent $pythonExe
+          [IO.File]::AppendAllText($env:GITHUB_PATH, $pythonDir + [Environment]::NewLine)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.20.0'
+      - name: Provision and check Inno Setup on Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $version = '6.7.4'
+          $setup = Join-Path $env:RUNNER_TEMP "innosetup-$version.exe"
+          $innoDir = Join-Path $env:RUNNER_TEMP "inno-$version"
+          $installLog = Join-Path $env:RUNNER_TEMP 'inno-install.log'
+          $url = "https://github.com/jrsoftware/issrc/releases/download/is-$($version.Replace('.', '_'))/innosetup-$version.exe"
+          Invoke-WebRequest -Uri $url -OutFile $setup -UseBasicParsing
+          $expected = 'a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c'
+          if ((Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash -ne $expected) {
+            throw 'Inno Setup download failed SHA-256 verification.'
+          }
+          $install = Start-Process -FilePath $setup -PassThru -Wait -ArgumentList @(
+            '/CURRENTUSER', '/PORTABLE=1', '/VERYSILENT', '/SUPPRESSMSGBOXES',
+            '/SP-', '/NORESTART', '/NOCLOSEAPPLICATIONS', "/DIR=`"$innoDir`"", "/LOG=`"$installLog`""
+          )
+          $compiler = Join-Path $innoDir 'ISCC.exe'
+          if ($install.ExitCode -ne 0 -or !(Test-Path -LiteralPath $compiler -PathType Leaf)) {
+            if (Test-Path -LiteralPath $installLog) { Get-Content -LiteralPath $installLog -Tail 60 }
+            throw "Inno Setup provisioning failed with exit code $($install.ExitCode)."
+          }
+          $probe = Join-Path $env:RUNNER_TEMP 'inno-probe-payload'
+          New-Item -ItemType Directory -Path $probe -Force | Out-Null
+          Set-Content -LiteralPath (Join-Path $probe 'probe.txt') -Value 'CI compiler probe'
+          & $compiler '/O-' '/DAppVersion=0.0.0' '/DFileVersion=0.0.0.0' "/DBundleDir=$probe" 'packaging/windows.iss'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          [IO.File]::AppendAllText($env:GITHUB_PATH, $innoDir + [Environment]::NewLine)
+      - name: Create isolated build environment
+        run: >-
+          python -c "import os, venv; from pathlib import Path;
+          directory = Path('artifacts/distribution/build-venv').resolve();
+          venv.create(directory, with_pip=True);
+          scripts = directory / ('Scripts' if os.name == 'nt' else 'bin');
+          output = Path(os.environ['GITHUB_PATH']);
+          output.open('a', encoding='utf-8').write(str(scripts) + chr(10))"
+      - name: Install build dependencies
+        run: python -m pip install --no-cache-dir -r backend/requirements-dev.txt -r packaging/requirements-desktop.txt pyinstaller==6.22.3
+      - name: Windows service support
+        if: runner.os == 'Windows'
+        run: python -m pip install pywin32==311
+      - name: Linux tests
+        if: runner.os == 'Linux'
+        working-directory: backend
+        run: python -m pytest -q
+      - name: Windows tests
+        if: runner.os == 'Windows'
+        working-directory: backend
+        run: >-
+          python -m pytest -q tests/test_distribution.py tests/test_local_auth.py
+          tests/test_sensor_sources.py tests/test_desktop_status.py tests/test_discovery.py
+          tests/test_axeos.py tests/test_miners.py tests/test_updates.py
+          tests/test_settings.py tests/test_protocol.py
+      - name: Build native installer
+        env:
+          RELEASE_PUBLIC_KEY: ${{ vars.RELEASE_PUBLIC_KEY }}
+          RELEASE_BASE_URL: ${{ vars.RELEASE_BASE_URL }}
+        run: python scripts/distribution/build.py --version "${{ needs.version.outputs.version }}" --revision "${{ needs.version.outputs.revision }}"
+      - name: Smoke test frozen backend and frontend
+        run: python scripts/distribution/smoke.py --bundle artifacts/distribution/bundle
+      - name: Inspect Linux package without installing on the runner
+        if: runner.os == 'Linux'
+        run: dpkg-deb --info artifacts/distribution/*.deb
+      - name: Upload verified installer to the draft release
+        uses: actions/github-script@v7
+        env:
+          RELEASE_ID: ${{ needs.version.outputs.release_id }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PLATFORM: ${{ matrix.platform }}
+          SUFFIX: ${{ matrix.suffix }}
+        with:
+          script: |
+            const fs = require('node:fs');
+            const release_id = Number(process.env.RELEASE_ID);
+            const {data: release} = await github.rest.repos.getRelease({...context.repo, release_id});
+            if (!release.draft) throw new Error('Expected an unpublished installer release');
+            const name = `ChauffAssistant-${process.env.VERSION}-${process.env.PLATFORM}.${process.env.SUFFIX}`;
+            const data = fs.readFileSync(`artifacts/distribution/${name}`);
+            if (!data.length) throw new Error(`Installer is empty: ${name}`);
+            const assets = await github.paginate(github.rest.repos.listReleaseAssets, {...context.repo, release_id});
+            const previous = assets.find(asset => asset.name === name);
+            if (previous) {
+              await github.rest.repos.deleteReleaseAsset({...context.repo, asset_id:previous.id});
+            }
+            await github.rest.repos.uploadReleaseAsset({...context.repo, release_id, name, data});
+      - name: Restore runner ownership
+        if: always() && runner.os == 'Linux'
+        run: chown -hR --reference="$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+
+  publish:
+    if: needs.version.outputs.required == 'true'
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    container: python:3.13-bookworm
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.version.outputs.revision }}
+          persist-credentials: false
+      - name: Trust container workspace
+        if: runner.os == 'Linux'
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Retrieve installers for manifest signing
+        uses: actions/github-script@v7
+        env:
+          RELEASE_ID: ${{ needs.version.outputs.release_id }}
+          VERSION: ${{ needs.version.outputs.version }}
+        with:
+          script: |
+            const fs = require('node:fs');
+            const {formats} = require('./scripts/distribution/build-inputs.cjs');
+            const release_id = Number(process.env.RELEASE_ID);
+            const {data: release} = await github.rest.repos.getRelease({...context.repo, release_id});
+            if (!release.draft) throw new Error('Expected an unpublished installer release');
+            const assets = await github.paginate(github.rest.repos.listReleaseAssets, {...context.repo, release_id});
+            fs.mkdirSync('artifacts/distribution', {recursive:true});
+            for (const [platform, suffix] of Object.entries(formats)) {
+              const name = `ChauffAssistant-${process.env.VERSION}-${platform}.${suffix}`;
+              const asset = assets.find(item => item.name === name && item.state === 'uploaded' && item.size > 0);
+              if (!asset) throw new Error(`Installer missing from draft: ${name}`);
+              const {data} = await github.rest.repos.getReleaseAsset({...context.repo, asset_id:asset.id,
+                headers:{accept:'application/octet-stream'}});
+              const bytes = Buffer.from(data);
+              if (bytes.length !== asset.size) throw new Error(`Download size mismatch: ${name}`);
+              fs.writeFileSync(`artifacts/distribution/${name}`, bytes);
+            }
+      - run: python -m pip install cryptography==50.0.2
+      - name: Check publication configuration
+        id: configuration
+        shell: bash
+        env:
+          RELEASE_BASE_URL: ${{ vars.RELEASE_BASE_URL }}
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          RELEASE_PUBLIC_KEY: ${{ vars.RELEASE_PUBLIC_KEY }}
+        run: |
+          if [[ -n "$RELEASE_SIGNING_KEY" && -n "$RELEASE_PUBLIC_KEY" && -n "$RELEASE_BASE_URL" ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Publication en téléchargement manuel ; les mises à jour automatiques nécessitent RELEASE_SIGNING_KEY, RELEASE_PUBLIC_KEY et RELEASE_BASE_URL."
+          fi
+      - name: Verify and sign automatic-update installers
+        if: steps.configuration.outputs.ready == 'true'
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          RELEASE_PUBLIC_KEY: ${{ vars.RELEASE_PUBLIC_KEY }}
+        run: python scripts/distribution/sign.py --version "${{ needs.version.outputs.version }}" --revision "${{ needs.version.outputs.revision }}" --directory artifacts/distribution
+      - uses: actions/github-script@v7
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          REVISION: ${{ needs.version.outputs.revision }}
+          RELEASE_ID: ${{ needs.version.outputs.release_id }}
+        with:
+          script: |
+            const fs = require('node:fs');
+            const crypto = require('node:crypto');
+            const {formats} = require('./scripts/distribution/build-inputs.cjs');
+            const version = process.env.VERSION;
+            const release_id = Number(process.env.RELEASE_ID);
+            const {data: release} = await github.rest.repos.getRelease({...context.repo, release_id});
+            if (!release.draft || release.target_commitish !== process.env.REVISION) {
+              throw new Error('Installer draft does not match the tested revision');
+            }
+            const platforms = Object.entries(formats);
+            const names = platforms.map(([platform, suffix]) => `ChauffAssistant-${version}-${platform}.${suffix}`);
+            const assets = names.map((name, index) => {
+              const bytes = fs.readFileSync(`artifacts/distribution/${name}`);
+              return { platform: platforms[index][0], name, size: bytes.length,
+                sha256: crypto.createHash('sha256').update(bytes).digest('hex') };
+            });
+            fs.writeFileSync('artifacts/distribution/manual-manifest.json', JSON.stringify({
+              version, revision: process.env.REVISION, channel: version.includes('-') ? 'preview' : 'stable',
+              published_at: new Date().toISOString(), assets }));
+            fs.writeFileSync('artifacts/distribution/SHA256SUMS.txt', assets.map(a => `${a.sha256}  ${a.name}`).join('\n') + '\n');
+            const manifests = ['manual-manifest.json', 'SHA256SUMS.txt'];
+            if (fs.existsSync('artifacts/distribution/server-manifest.json')) manifests.push('server-manifest.json');
+            const previous = await github.paginate(github.rest.repos.listReleaseAssets, {...context.repo, release_id});
+            const staleSignature = previous.find(item => item.name === 'server-manifest.json');
+            if (staleSignature && !manifests.includes(staleSignature.name)) {
+              await github.rest.repos.deleteReleaseAsset({...context.repo, asset_id:staleSignature.id});
+            }
+            for (const name of manifests) {
+              const asset = previous.find(item => item.name === name);
+              if (asset) await github.rest.repos.deleteReleaseAsset({...context.repo, asset_id:asset.id});
+              await github.rest.repos.uploadReleaseAsset({...context.repo,release_id,name,
+                data:fs.readFileSync(`artifacts/distribution/${name}`)});
+            }
+            const tag_name = `server-v${version}`;
+            const existingTag = await github.rest.git.getRef({...context.repo, ref:`tags/${tag_name}`})
+              .then(({data}) => data, error => {
+                if (error.status !== 404) throw error;
+              });
+            if (existingTag) throw new Error(`Release tag already exists: ${tag_name}`);
+            await github.rest.repos.updateRelease({...context.repo,release_id,tag_name,target_commitish:process.env.REVISION,draft:false});
+      - name: Restore runner ownership
+        if: always()
+        run: chown -hR --reference="$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$RUNNER_TEMP"

@@ -1,0 +1,17 @@
+[Unit]
+Description=ChauffAssistant Local Server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/opt/chauffassistant/chauffassistant
+WorkingDirectory=/opt/chauffassistant
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=40
+# Supervisor manages privileged installer handoff; child processes run as chauffassistant.
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

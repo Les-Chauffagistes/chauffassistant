@@ -1,0 +1,50 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: chauffassistant
+      POSTGRES_USER: chauffassistant
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chauffassistant"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  migrate:
+    image: postgres:17-alpine
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: chauffassistant
+      PGDATABASE: chauffassistant
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./migrations:/migrations:ro
+    command: ["psql", "-v", "ON_ERROR_STOP=1", "-f", "/migrations/001_initial.sql"]
+  backend:
+    build: .
+    environment:
+      HTTP_ADDR: :8080
+      DISCOVERY_CIDR: ${DISCOVERY_CIDR:-}
+      SSH_KNOWN_HOSTS: /app/state/ssh_known_hosts
+      STATE_DIR: /app/state/preferences
+    volumes:
+      - backend_state:/app/state
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+  frontend:
+    build: ./frontend
+    environment:
+      BACKEND_URL: http://backend:8080
+    ports:
+      - "${HTTP_PORT:-8080}:3000"
+    depends_on:
+      - backend
+volumes:
+  postgres_data:
+  backend_state:

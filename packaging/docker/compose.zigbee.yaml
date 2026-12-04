@@ -1,0 +1,9 @@
+# Linux Docker Engine only. setup.sh configures the device and its group in .env.
+services:
+  backend:
+    devices:
+      - "${ZIGBEE_DEVICE:?Configure ZIGBEE_DEVICE in .env}:/dev/ttyZigbee"
+    group_add:
+      - "${ZIGBEE_GID:?Configure ZIGBEE_GID in .env}"
+    environment:
+      ZIGBEE_SERIAL_PORT: /dev/ttyZigbee

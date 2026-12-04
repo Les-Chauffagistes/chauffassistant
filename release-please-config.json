@@ -1,0 +1,90 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "include-v-in-tag": true,
+      "include-component-in-tag": false,
+      "bump-minor-pre-major": false,
+      "bump-patch-for-minor-pre-major": false,
+      "extra-files": [
+        {
+          "type": "json",
+          "path": "frontend/package.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "frontend/package-lock.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "frontend/package-lock.json",
+          "jsonpath": "$.packages[''].version"
+        },
+        {
+          "type": "json",
+          "path": "zigbee/package.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "zigbee/package-lock.json",
+          "jsonpath": "$.version"
+        },
+        {
+          "type": "json",
+          "path": "zigbee/package-lock.json",
+          "jsonpath": "$.packages[''].version"
+        },
+        {
+          "type": "generic",
+          "path": "backend/pyproject.toml"
+        }
+      ],
+      "changelog-sections": [
+        {
+          "type": "feat",
+          "section": "Fonctionnalit\u00e9s",
+          "hidden": false
+        },
+        {
+          "type": "fix",
+          "section": "Corrections",
+          "hidden": false
+        },
+        {
+          "type": "perf",
+          "section": "Performances",
+          "hidden": false
+        },
+        {
+          "type": "refactor",
+          "section": "Refactorisation",
+          "hidden": false
+        },
+        {
+          "type": "docs",
+          "section": "Documentation",
+          "hidden": false
+        },
+        {
+          "type": "test",
+          "section": "Tests",
+          "hidden": false
+        },
+        {
+          "type": "ci",
+          "section": "CI/CD",
+          "hidden": false
+        },
+        {
+          "type": "build",
+          "section": "Construction",
+          "hidden": false
+        }
+      ]
+    }
+  }
+}

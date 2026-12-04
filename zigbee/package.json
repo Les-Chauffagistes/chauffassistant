@@ -1,0 +1,14 @@
+{
+  "name": "chauffassistant-zigbee",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node bridge.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "zigbee-herdsman": "11.0.2",
+    "zigbee-herdsman-converters": "26.117.1"
+  },
+  "version": "0.2.0"
+}

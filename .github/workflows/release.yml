@@ -1,0 +1,83 @@
+name: Release
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      actions: write
+    outputs:
+      released: ${{ steps.release.outputs.release_created }}
+      version: ${{ steps.release.outputs.version }}
+      sha: ${{ steps.release.outputs.sha }}
+      tag: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - name: Only release the tested main revision
+        id: current
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        with:
+          script: |
+            const {data}=await github.rest.repos.getBranch({...context.repo,branch:'main'});
+            core.setOutput('current',String(data.commit.sha===context.payload.workflow_run.head_sha));
+      - uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4
+        if: steps.current.outputs.current == 'true'
+        id: release
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+      - name: Run CI on the generated release PR
+        if: steps.release.outputs.prs_created == 'true'
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        env:
+          RELEASE_PRS: ${{ steps.release.outputs.prs }}
+        with:
+          script: |
+            for (const releasePR of JSON.parse(process.env.RELEASE_PRS || '[]')) {
+              const {data:pr}=await github.rest.pulls.get({...context.repo,pull_number:releasePR.number});
+              await github.rest.actions.createWorkflowDispatch({...context.repo,workflow_id:'ci.yml',ref:pr.head.ref});
+            }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        if: steps.release.outputs.release_created == 'true'
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+      - name: Build the Python wheel from the tested revision
+        if: steps.release.outputs.release_created == 'true'
+        run: |
+          docker run --rm --user "$(id -u):$(id -g)" \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/workspace" \
+            --workdir /workspace python:3.13-bookworm \
+            python -m pip wheel --no-cache-dir --no-deps --wheel-dir release-assets ./backend
+      - name: Attach the Python wheel
+        if: steps.release.outputs.release_created == 'true'
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        env:
+          RELEASE_TAG: ${{ steps.release.outputs.tag_name }}
+        with:
+          script: |
+            const fs=require('node:fs');
+            const {data:release}=await github.rest.repos.getReleaseByTag({...context.repo,tag:process.env.RELEASE_TAG});
+            const name=fs.readdirSync('release-assets').find(name=>name.endsWith('.whl'));
+            if(!name) throw new Error('Python wheel missing');
+            await github.rest.repos.uploadReleaseAsset({...context.repo,release_id:release.id,name,data:fs.readFileSync(`release-assets/${name}`)});

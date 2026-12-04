@@ -1,0 +1,229 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Python / tests and lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    container: python:3.13-bookworm
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install Python dependencies
+        run: pip install -r backend/requirements-dev.txt
+      - name: Lint
+        run: ruff check --config backend/pyproject.toml backend
+      - name: Tests
+        working-directory: backend
+        run: pytest -q
+      - name: Build Python package
+        run: pip wheel --no-deps --wheel-dir artifacts ./backend
+      - name: Restore runner ownership
+        if: always()
+        run: chown -hR --reference="$RUNNER_TEMP" "$GITHUB_WORKSPACE"
+
+  interface:
+    name: React / Zigbee / navigateur
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.0-noble
+      options: --ipc=host
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Trust the mounted workspace
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            frontend/package-lock.json
+            zigbee/package-lock.json
+      - name: Conventional Commits
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          BASE_SHA: ${{ github.event.before }}
+        run: node scripts/check-commits.mjs
+      - run: node --test scripts/tests/*.test.mjs
+      - run: npm ci --prefix frontend
+      - run: npm ci --prefix zigbee
+      - run: npm test --prefix frontend
+      - run: npm test --prefix zigbee
+      - run: npm run build --prefix frontend
+      - run: npm run test:e2e --prefix frontend
+        env:
+          CI: 'true'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        continue-on-error: true
+        with:
+          name: browser-results
+          path: |
+            frontend/playwright-report/
+            frontend/test-results/
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Restore runner ownership
+        if: always()
+        run: chown -hR --reference="$RUNNER_TEMP" "$GITHUB_WORKSPACE"
+
+  images:
+    name: Docker / construction et smoke test
+    needs: [backend, interface]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Runner storage diagnostics
+        shell: bash
+        run: |
+          docker_root=$(docker info --format '{{.DockerRootDir}}')
+          df -h "$GITHUB_WORKSPACE"
+          df -i "$GITHUB_WORKSPACE"
+          df -h "$docker_root" || true
+          df -i "$docker_root" || true
+          docker system df
+      # Recover workspaces left root-owned by an interrupted container job.
+      - name: Restore workspace permissions before checkout
+        shell: bash
+        run: |
+          docker run --rm --network none --user 0:0 \
+            --mount "type=bind,source=$GITHUB_WORKSPACE,target=/workspace" \
+            --entrypoint chown python:3.13-bookworm \
+            -hR "$(id -u):$(id -g)" /workspace
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: chauffassistant-ci:${{ github.run_id }}-${{ github.run_attempt }}
+          build-args: |
+            VERSION=${{ github.sha }}
+            REVISION=${{ github.sha }}
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: frontend
+          push: false
+          load: true
+          tags: chauffassistant-ui-ci:${{ github.run_id }}-${{ github.run_attempt }}
+      - name: API isolated smoke test
+        env:
+          RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          container="chauffassistant-ci-$RUN_KEY"
+          cleanup() {
+            status=$?
+            trap - EXIT
+            if [ "$status" -ne 0 ]; then
+              echo "::group::Backend container state"
+              docker inspect --format '{{json .State}}' "$container" || true
+              echo "::endgroup::"
+              echo "::group::Backend startup logs"
+              docker logs --timestamps "$container" || true
+              echo "::endgroup::"
+            fi
+            docker rm -f "$container" >/dev/null 2>&1 || true
+            exit "$status"
+          }
+          trap cleanup EXIT
+          docker run -d --name "$container" --network none \
+            --tmpfs /app/state:rw,nosuid,nodev,noexec,size=16m,uid=1000,gid=1000,mode=0700 \
+            "chauffassistant-ci:$RUN_KEY"
+          docker exec "$container" node -e 'require("/app/zigbee/node_modules/zigbee-herdsman"); require("/app/zigbee/node_modules/zigbee-herdsman-converters")'
+          docker exec "$container" node --input-type=module -e '
+            let lastError="No health response received";
+            for (let attempt=0;attempt<30;attempt++) {
+              try {
+                const response=await fetch("http://127.0.0.1:8080/api/v1/health");
+                const health=await response.json();
+                if(response.ok && health.status==="ok" && health.version!=="dev") process.exit(0);
+                lastError=JSON.stringify({status:response.status,health});
+              } catch (error) { lastError=String(error); }
+              await new Promise(resolve=>setTimeout(resolve,500));
+            }
+            console.error("Backend health check failed:",lastError);
+            process.exit(1);
+          '
+      - name: Next standalone isolated smoke test
+        env:
+          RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          container="chauffassistant-ui-ci-$RUN_KEY"
+          cleanup() {
+            status=$?
+            trap - EXIT
+            if [ "$status" -ne 0 ]; then docker logs "$container" || true; fi
+            docker rm -f "$container" >/dev/null 2>&1 || true
+            exit "$status"
+          }
+          trap cleanup EXIT
+          docker run -d --name "$container" --network none \
+            -e BACKEND_URL=http://127.0.0.1:9 "chauffassistant-ui-ci:$RUN_KEY"
+          docker exec "$container" node --input-type=module -e '
+            let lastError="Next server unavailable";
+            for (let attempt=0;attempt<30;attempt++) {
+              try {
+                const base="http://127.0.0.1:3000";
+                const response=await fetch(base);
+                const html=await response.text();
+                if(!response.ok || !html.includes("ChauffAssistant")) throw Error("Missing app page");
+                const logo=await fetch(base+"/chauffagistes.png");
+                if(!logo.ok) throw Error("Missing public assets");
+                const api=await fetch(base+"/api/v1/health");
+                if(api.status!==502) throw Error("Unexpected API proxy status: "+api.status);
+                process.exit(0);
+              } catch(error) { lastError=String(error); }
+              await new Promise(resolve=>setTimeout(resolve,500));
+            }
+            console.error(lastError); process.exit(1);
+          '
+      - name: Remove this run's smoke-test resources
+        if: always()
+        env:
+          RUN_KEY: ${{ github.run_id }}-${{ github.run_attempt }}
+        shell: bash
+        run: |
+          docker rm -f "chauffassistant-ci-$RUN_KEY" "chauffassistant-ui-ci-$RUN_KEY" >/dev/null 2>&1 || true
+          docker image rm "chauffassistant-ci:$RUN_KEY" "chauffassistant-ui-ci:$RUN_KEY" || true
+
+  result:
+    name: CI required
+    if: always()
+    needs: [backend, interface, images]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: All checks passed
+        env:
+          BACKEND: ${{ needs.backend.result }}
+          INTERFACE: ${{ needs.interface.result }}
+          IMAGES: ${{ needs.images.result }}
+        run: test "$BACKEND" = success && test "$INTERFACE" = success && test "$IMAGES" = success

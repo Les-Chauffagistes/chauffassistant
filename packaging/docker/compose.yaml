@@ -1,0 +1,25 @@
+name: chauffassistant
+services:
+  backend:
+    image: ghcr.io/les-chauffagistes/chauffassistant-backend:${CHAUFFASSISTANT_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      HTTP_ADDR: :8080
+      STATE_DIR: /app/state/preferences
+      SSH_KNOWN_HOSTS: /app/state/ssh_known_hosts
+      ZIGBEE_DATA_DIR: /app/state/zigbee
+      DISCOVERY_CIDR: ${DISCOVERY_CIDR:-}
+    volumes:
+      - backend_state:/app/state
+  frontend:
+    image: ghcr.io/les-chauffagistes/chauffassistant-frontend:${CHAUFFASSISTANT_VERSION:-latest}
+    restart: unless-stopped
+    environment:
+      BACKEND_URL: http://backend:8080
+    ports:
+      - "${HTTP_PORT:-8080}:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+volumes:
+  backend_state:
