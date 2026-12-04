@@ -53,10 +53,10 @@ test("local installation requires confirmation and locks once accepted", async (
   page,
   scenario,
 }) => {
-  let installations = 0;
+  const requests: string[] = [];
   await page.route("**/api/v1/updates**", async (route) => {
     const path = new URL(route.request().url()).pathname;
-    if (path.endsWith("/install")) installations++;
+    if (path.endsWith("/download") || path.endsWith("/install")) requests.push(path);
     await route.fulfill({
       json: {
         current_version: "0.2.0",
@@ -86,10 +86,11 @@ test("local installation requires confirmation and locks once accepted", async (
   await page.getByRole("button", { name: "Rechercher une mise à jour" }).click();
   page.once("dialog", (dialog) => dialog.dismiss());
   await install.click();
-  expect(installations).toBe(0);
+  expect(requests).toEqual([]);
   page.once("dialog", (dialog) => dialog.accept());
   await install.click();
+  await expect(page.getByRole("status").filter({ hasText: "Installation demandée" })).toBeVisible();
   await expect(install).toBeDisabled();
-  expect(installations).toBe(1);
+  expect(requests).toEqual(["/api/v1/updates/download", "/api/v1/updates/install"]);
   expect(scenario.cloud.linked).toBe(false);
 });

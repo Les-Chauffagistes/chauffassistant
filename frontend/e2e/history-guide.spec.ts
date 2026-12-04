@@ -82,7 +82,9 @@ test("documentation chapters have real screenshots and the application shows its
   scenario,
 }) => {
   await page.goto("/");
-  await expect(page.locator(".brand")).toContainText("ChauffAssistant");
+  const logo = page.locator(".brand").getByRole("img", { name: "ChauffAssistant" });
+  await expect(logo).toBeVisible();
+  await expect.poll(() => logo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
   await expect(page.locator(".brand small")).toHaveText("by Les Chauffagistes");
   await expect(page.locator("footer")).toContainText(
     `Version ${applicationVersion}`,

@@ -33,7 +33,13 @@ export default defineConfig({
   ],
   webServer: {
     command: "npm run start",
-    env: { PORT: "4173", HOSTNAME: "127.0.0.1", NEXT_TELEMETRY_DISABLED: "1" },
+    env: {
+      PORT: "4173",
+      HOSTNAME: "127.0.0.1",
+      NEXT_TELEMETRY_DISABLED: "1",
+      // Browser tests intercept API calls. Keep server rendering away from any live instance.
+      BACKEND_URL: "http://127.0.0.1:1",
+    },
     url: "http://127.0.0.1:4173",
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,
