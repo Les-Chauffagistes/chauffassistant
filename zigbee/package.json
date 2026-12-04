@@ -10,5 +10,5 @@
     "zigbee-herdsman": "11.0.2",
     "zigbee-herdsman-converters": "26.117.1"
   },
-  "version": "0.2.0"
+  "version": "0.3.0"
 }
