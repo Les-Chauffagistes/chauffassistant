@@ -236,3 +236,7 @@ input:not([type="range"]), select, textarea { background-color: var(--bg-main); 
 .app-brand small img { width: 14px; height: 14px; object-fit: contain; }
 .auth-brand { margin-bottom: 16px; }
 .settings-label small { font-size: .68rem; }
+
+.footer-links { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.app-footer a { color: inherit; text-underline-offset: 3px; }
+.app-footer a:hover { color: var(--accent); }

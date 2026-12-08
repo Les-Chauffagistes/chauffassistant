@@ -433,7 +433,6 @@ export function MinersPanel({
                         <option
                           key={p.id}
                           value={p.id}
-                          disabled={!p.applicable}
                         >
                           {p.name}
                           {p.blocked_reason ? " · " + p.blocked_reason : ""}
@@ -443,7 +442,7 @@ export function MinersPanel({
                   </label>
                   <button
                     className="outline"
-                    disabled={disabled || !selected[m.id]}
+                    disabled={disabled || !(presets[m.id] || []).some((p) => p.id === selected[m.id] && p.applicable)}
                     onClick={() =>
                       void onCommand(m.id, "preset", { id: selected[m.id] })
                     }
@@ -467,6 +466,21 @@ export function MinersPanel({
                     onClick={() => void run(() => editor(m, true))}
                   >
                     Modifier ce preset
+                  </button>
+                  <button
+                    className="outline"
+                    disabled={disabled || !selected[m.id] || selected[m.id] === m.status.active_preset}
+                    onClick={() => {
+                      const id = selected[m.id];
+                      if (!window.confirm(`Supprimer définitivement le preset « ${id} » sur ce mineur ?`)) return;
+                      void run(async () => {
+                        await api(`/api/v1/devices/${m.id}/presets/${encodeURIComponent(id)}`, "DELETE");
+                        setSelected((value) => ({ ...value, [m.id]: "" }));
+                        await loadPresets(m);
+                      });
+                    }}
+                  >
+                    Supprimer ce preset
                   </button>
                   <button
                     className="outline"

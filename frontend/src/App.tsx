@@ -1,5 +1,6 @@
 "use client";
 
+import { AppFooter } from "./components/AppFooter";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Equipment, Installation } from "./models/installation";
 import type { Miner, Sensor, ZigbeeStatus } from "./models/equipment";
@@ -442,14 +443,7 @@ export default function App({ version }: { version: string }) {
             </section>
           </div>
         )}
-        <footer className="app-footer">
-          <span>
-            <strong>ChauffAssistant</strong> · by Les Chauffagistes
-          </span>
-          <span>
-            Version {version}
-          </span>
-        </footer>
+        <AppFooter version={version} />
       </main>
     </div>
   );

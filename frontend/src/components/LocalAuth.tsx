@@ -1,5 +1,6 @@
 "use client";
 
+import { AppFooter } from "./AppFooter";
 import {
   createContext,
   useContext,
@@ -91,9 +92,7 @@ export function LocalAuthGate({
               </>
             )}
           </section>
-          <footer className="app-footer">
-            Version {version}
-          </footer>
+          <AppFooter version={version} />
         </main>
       )}
     </AuthContext.Provider>

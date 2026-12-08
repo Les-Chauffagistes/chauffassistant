@@ -91,9 +91,19 @@ class Avalon:
         summary = await exchange(self.host, "summary")
         stats = await exchange(self.host, "estats")
         fields = dict(re.findall(r"([A-Za-z][A-Za-z0-9]*)\[([^\]]*)\]", stats))
+        hashrate = None
+        # Canaan reports the real-time rate in GH/s via estats.
+        for value, divisor in ((fields.get("GHSspd"), 1e3), (field(summary, "MHS 5s"), 1e6)):
+            try:
+                rate = float(value)
+            except (TypeError, ValueError):
+                continue
+            if finite(rate) and rate >= 0:
+                hashrate = rate / divisor
+                break
         result = {
-            "hashrate_available": True,
-            "hashrate_ths": float(field(summary, "MHS av")) / 1e6,
+            "hashrate_available": hashrate is not None,
+            "hashrate_ths": hashrate if hashrate is not None else 0,
             "temperature_available": True,
             "temperature": float(fields["TAvg"]),
             "fan_percent": int(fields.get("FanR", "0").strip("% ")),
@@ -271,7 +281,9 @@ class Braiins:
                 username=username,
                 password=password,
                 client_keys=[],
-                known_hosts=b"",
+                # Let AsyncSSH select algorithms from the pinned keys. The
+                # verifier still handles first contact and refuses changed keys.
+                known_hosts=path.read_bytes() if path.exists() else b"",
                 client_factory=lambda: HostVerifier(path),
                 connect_timeout=4,
                 login_timeout=6,
@@ -650,17 +662,29 @@ class Braiins:
             raw,
         )
 
-    async def apply_preset(self, identifier, internal=False):
+    async def delete_preset(self, identifier):
+        self.preset_id(identifier)
+        require(identifier != self.active_preset, "Le preset actif ne peut pas être supprimé", 409)
+        path = "/etc/bosminer.toml." + identifier
+        removed = await self.remote(f"set -eu; if [ -f {path} ]; then rm -- {path}; printf deleted; fi")
+        require(removed == b"deleted", "Preset introuvable", 404)
+
+    async def apply_preset(self, identifier, internal=False, *, edit=None):
         self.preset_id(identifier, internal)
         current, current_raw = await self.current()
-        raw = await self.remote("cat /etc/bosminer.toml." + identifier)
+        saved = await self.remote("cat /etc/bosminer.toml." + identifier)
+        if edit is not None:
+            expected, raw = edit
+            require(saved == expected, "Le preset a changé : rechargez avant de modifier", 409)
+        else:
+            raw = saved
         document = tomllib.loads(raw.decode())
         self.validate_preset(await self.resolve_preset(document), await self.resolve_preset(current))
         require(
             self.last_change is None or time.monotonic() - self.last_change >= 60,
             "Attendez 60 secondes entre deux changements",
         )
-        if raw == current_raw:
+        if raw == current_raw and edit is None:
             self.active_preset = identifier
             return
         # Retain active pool credentials and fan supervision while changing thermal settings.
@@ -675,12 +699,18 @@ class Braiins:
         else:
             fan.pop("min_fans", None)
         init = "/etc/init.d/S99bosminer" if self.modern else "/etc/init.d/bosminer"
-        verify = f"test \"$(sha256sum /etc/bosminer.toml | cut -d' ' -f1)\" = '{hashlib.sha256(current_raw).hexdigest()}'; test \"$(sha256sum /etc/bosminer.toml.{identifier} | cut -d' ' -f1)\" = '{hashlib.sha256(raw).hexdigest()}'; "
+        verify = f"test \"$(sha256sum /etc/bosminer.toml | cut -d' ' -f1)\" = '{hashlib.sha256(current_raw).hexdigest()}'; test \"$(sha256sum /etc/bosminer.toml.{identifier} | cut -d' ' -f1)\" = '{hashlib.sha256(saved).hexdigest()}'; "
+        if edit is not None:
+            verify += (
+                "test \"$(sha256sum /etc/bosminer.toml.chauff-editor | cut -d' ' -f1)\" = "
+                f"'{hashlib.sha256(raw).hexdigest()}'; "
+            )
         restore = (
             "cp /etc/bosminer.toml /etc/bosminer.toml.chauff-tuner-restore; chmod 600 /etc/bosminer.toml.chauff-tuner-restore; "
             if current.get("autotuning", {}).get("enabled") and identifier != "chauff-tuner-restore"
             else ""
         )
+        publish = f" || ! mv /etc/bosminer.toml.chauff-editor /etc/bosminer.toml.{identifier}" if edit else ""
         command = (
             "set -eu; "
             + verify
@@ -688,7 +718,9 @@ class Braiins:
             + restore
             + "umask 077; cat > /etc/bosminer.toml.chauff-pending; mv /etc/bosminer.toml.chauff-pending /etc/bosminer.toml; if ! "
             + init
-            + " restart; then cp /etc/bosminer.toml.chauff-backup /etc/bosminer.toml; "
+            + " restart"
+            + publish
+            + "; then cp /etc/bosminer.toml.chauff-backup /etc/bosminer.toml; "
             + init
             + " stop; exit 1; fi"
         )
@@ -809,24 +841,34 @@ class Braiins:
             value = current.get("temp_control", {}).get(key)
             if value is not None:
                 thermal[key] = min(thermal.get(key, value), value)
-        self.validate_preset(tomllib.loads(tomlkit.dumps(document)), current)
+        updated = tomlkit.dumps(document).encode()
+        self.validate_preset(tomllib.loads(updated.decode()), current)
         destination = "/etc/bosminer.toml." + identifier
+        editing = bool(edit.get("revision"))
+        if editing and updated == raw:
+            return
         guard = (
             f"test \"$(sha256sum {destination} | cut -d' ' -f1)\" = '{hashlib.sha256(raw).hexdigest()}'"
-            if edit.get("revision")
+            if editing
             else "test ! -e " + destination
         )
-        replace = (
+        active = editing and identifier == self.active_preset
+        running = active and (await self.status()).get("operating_state") == "running"
+        stage = "set -eu; " + guard + "; umask 077; cat > /etc/bosminer.toml.chauff-editor"
+        if running:
+            await self.remote(stage, updated)
+            await self.apply_preset(identifier, edit=(raw, updated))
+            return
+        publish = (
             "mv /etc/bosminer.toml.chauff-editor " + destination
-            if edit.get("revision")
+            if editing
             else "ln /etc/bosminer.toml.chauff-editor "
             + destination
             + "; rm /etc/bosminer.toml.chauff-editor"
         )
-        await self.remote(
-            "set -eu; " + guard + "; umask 077; cat > /etc/bosminer.toml.chauff-editor; " + replace,
-            tomlkit.dumps(document).encode(),
-        )
+        await self.remote(stage + "; " + publish, updated)
+        if active:
+            self.active_preset = ""
 
     async def sync_pool(self, pool, login):
         query = "query{bosminer{config{__typename ... on BosminerConfig{groups{id pools{id enabled url user password}}}}}}"

@@ -373,6 +373,7 @@ class Devices:
             "reboot": {"watts", "percent", "mode"},
             "preset": {"id", "mode", "configuration"},
             "performance-mode": {"id", "mode", "configuration"},
+            "delete-preset": {"id"},
             "create-preset": {"id", "mode", "configuration"},
             "preset-editor": {
                 "id",
@@ -395,7 +396,7 @@ class Devices:
             require(isinstance(body.get("name"), str), "Nom invalide")
         entry = self.entries.get(identifier)
         require(entry, "Mineur introuvable", 404)
-        if not automated and self.guard and action not in {"name", "credentials"}:
+        if not automated and self.guard and action not in {"name", "credentials", "create-preset", "preset-editor"}:
             await self.guard(identifier, action, body.get("mode", ""))
         async with entry["lock"]:
             driver = entry["driver"]
@@ -427,6 +428,10 @@ class Devices:
                 require(isinstance(driver, Braiins), "Presets non pris en charge")
                 await self.auto_connect(entry)
                 await driver.save_editor(body)
+            elif action == "delete-preset":
+                require(isinstance(driver, Braiins), "Presets non pris en charge")
+                await self.auto_connect(entry)
+                await driver.delete_preset(body.get("id"))
             elif action == "create-preset":
                 require(isinstance(driver, Braiins), "Presets non pris en charge")
                 await self.auto_connect(entry)
