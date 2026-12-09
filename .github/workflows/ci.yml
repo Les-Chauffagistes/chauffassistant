@@ -63,7 +63,7 @@ jobs:
       - name: Conventional Commits
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}
-          BASE_SHA: ${{ github.event.before }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: node scripts/check-commits.mjs
       - run: node --test scripts/tests/*.test.mjs
       - run: npm ci --prefix frontend
