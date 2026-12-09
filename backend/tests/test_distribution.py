@@ -115,6 +115,9 @@ def test_server_versioning_is_automatic_and_separate_from_cloud_tags():
     versions = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(versions)
     assert versions.choose("0.2.0", ["v99.0.0", "server-v0.2.3"]) == "0.2.4"
+    assert versions.choose("0.3.0", ["v0.3.0", "server-v0.2.11"]) == "0.3.0"
+    assert versions.choose("0.3.0", ["server-v0.3.0"]) == "0.3.1"
+    assert versions.choose("0.3.0", []) == "0.3.0"
     assert versions.choose("0.2.0", [], preview=True, run=123) == "0.2.0-dev.123"
 
 

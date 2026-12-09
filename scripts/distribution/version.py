@@ -11,11 +11,15 @@ def choose(base, tags, *, preview=False, run=1):
     if preview:
         return base + f"-dev.{int(run)}"
     current = tuple(map(int, base.split(".")))
-    versions = [current]
-    for tag in tags:
-        if re.fullmatch(r"server-v[0-9]+\.[0-9]+\.[0-9]+", tag):
-            versions.append(tuple(map(int, tag.removeprefix("server-v").split("."))))
-    major, minor, patch = max(versions)
+    published = (
+        tuple(map(int, tag.removeprefix("server-v").split(".")))
+        for tag in tags
+        if re.fullmatch(r"server-v[0-9]+\.[0-9]+\.[0-9]+", tag)
+    )
+    latest = max(published, default=None)
+    if latest is None or latest < current:
+        return base
+    major, minor, patch = latest
     return f"{major}.{minor}.{patch + 1}"
 
 
