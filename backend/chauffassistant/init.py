@@ -42,6 +42,7 @@ def create_local_app(service=None, *, settings=None, background=True):
                 service.devices,
                 service.sensors,
                 service.weather,
+                sensor_timeout=service.settings.stale_seconds,
             )
             service.devices.guard = service.heating.guard
             try:

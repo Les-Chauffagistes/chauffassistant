@@ -7,7 +7,7 @@ const guides = [
     title: "Lire le tableau de bord",
     icon: "Maisons",
     intro:
-      "Commencez par la vue Maisons : elle rassemble les températures et les équipements, pièce par pièce.",
+      "La vue Maisons rassemble les températures et les équipements pièce par pièce. Sur smartphone, utilisez la barre du bas pour changer de vue.",
     steps: [
       "Les indicateurs résument la puissance de chauffage, le débit de minage et les équipements disponibles. Une puissance estimée est signalée comme telle.",
       "Dans chaque pièce, consultez la température du capteur et les équipements qui lui sont attribués. Une mesure absente s’affiche avec un tiret.",
@@ -39,7 +39,7 @@ const guides = [
       "Lisez l’état de la zone : en chauffe, à température, en pause ou en sécurité. Le capteur de référence sert à mesurer sa température.",
       "Ouvrez Mesures et calcul pour comprendre le besoin thermique, les mesures et les décisions. Une donnée indisponible ne doit pas être interprétée comme zéro.",
     ],
-    note: "Si le capteur de référence est absent ou périmé, la régulation demande l’arrêt par sécurité. Vérifiez le capteur et sa connexion.",
+    note: "Après 15 minutes sans mesure, le thermostat demande l’arrêt par défaut. Si un délai plus long est configuré, il peut conserver le réglage en cours pendant l’attente. La régulation reprend dès la réception d’une mesure valide.",
   },
   {
     id: "schedule",
@@ -65,7 +65,7 @@ const guides = [
       "Consultez son état et les commandes proposées. Les possibilités varient selon le modèle, le firmware et l’authentification.",
       "Les commandes de démarrage, d’arrêt et de puissance modifient le fonctionnement réel du mineur. Vérifiez la cible et son mode de contrôle avant d’agir.",
     ],
-    note: "La découverte réseau ne démarre pas le minage. Si un équipement exige une authentification, renseignez les accès dans sa fiche.",
+    note: "Vous pouvez créer et modifier les presets sous thermostat. Enregistrer un preset utilisé par un mineur en fonctionnement redémarre BOSminer pour appliquer la modification.",
   },
   {
     id: "pools",
@@ -102,7 +102,7 @@ const guides = [
     steps: [
       "Filtrez la période, le type d’équipement, la maison et la pièce. Sélectionnez ensuite la mesure : température, puissance, énergie ou autre donnée disponible.",
       "L’axe horizontal indique la date et l’heure locales ; l’axe vertical indique la valeur et son unité. Survolez ou touchez la courbe pour lire le point le plus proche. Au clavier, utilisez le curseur et les flèches.",
-      "Consultez le tableau pour lire les mesures et événements, puis utilisez Exporter en CSV pour télécharger la sélection.",
+      "Sur smartphone, faites glisser la courbe et le tableau horizontalement. Utilisez Exporter en CSV pour télécharger les relevés filtrés.",
     ],
     note: "Les interruptions de courbe signalent des mesures manquantes, périmées ou trop espacées. Les données historiques locales sont conservées sur une fenêtre de 30 jours.",
   },

@@ -298,7 +298,7 @@ def learn(model, point, capacity, prior):
 
 
 class Heating:
-    def __init__(self, directory, installation, devices, sensors, weather):
+    def __init__(self, directory, installation, devices, sensors, weather, *, sensor_timeout=900):
         self.directory, self.installation, self.devices, self.sensors, self.weather = (
             Path(directory),
             installation,
@@ -306,6 +306,7 @@ class Heating:
             sensors,
             weather,
         )
+        self.sensor_timeout = sensor_timeout
         self.config = defaults() | read_json(self.directory / "heating.json", {})
         self.models = read_json(self.directory / "heating-models.json", {}) or {}
         self.states, self.last, self.owned, self.regulators = [], {}, {}, {}
@@ -386,12 +387,13 @@ class Heating:
             identifier = zone.get("master_id") or (probes[0] if len(probes) == 1 else "")
             master = sensors.get(identifier, {})
             temperature = master.get("temperature")
+            last_seen = master.get("last_seen")
+            age = (at - instant(last_seen)).total_seconds() if last_seen else math.inf
             fresh = (
                 master.get("state") == "online"
                 and finite(temperature)
                 and -10 <= temperature <= 50
-                and master.get("last_seen")
-                and -60 <= (at - instant(master["last_seen"])).total_seconds() <= 900
+                and -60 <= age < self.sensor_timeout
             )
             members = [
                 miners.get(
@@ -433,6 +435,7 @@ class Heating:
                 and sensors[p]["temperature"] >= config["max_temperature"]
                 for p in probes
             )
+            holding_for_sensor = False
             if active:
                 if invalid:
                     state.update(state="blocked", reason=invalid)
@@ -440,6 +443,14 @@ class Heating:
                     state.update(state="safe", reason="Master absent ou mesure périmée : arrêt demandé")
                 elif overheated:
                     state.update(state="safe", reason="Plafond de température atteint : arrêt demandé")
+                elif age > 900:
+                    if temperature >= target + 2 * config["band"]:
+                        state.update(state="safe", reason="Dernière température au-dessus de la consigne")
+                    else:
+                        holding_for_sensor = True
+                        state.update(
+                            state="holding", reason="Mesure ancienne : réglage maintenu en attendant le capteur"
+                        )
                 else:
                     state["weather"] = await self.weather.fetch(zone["house_id"], building, at)
                     signature = hashlib.sha256(
@@ -524,6 +535,12 @@ class Heating:
                 caps = miner["capabilities"]
                 if not miner["online"]:
                     decision["status"] = "offline"
+                elif holding_for_sensor:
+                    decision.update(
+                        watts=miner["status"].get("power_watts", 0), status="waiting", reason=state["reason"]
+                    )
+                    if config["mode"] == "control" and self.supported(miner):
+                        self.owned[miner["id"]] = zone["id"]
                 elif not self.supported(miner):
                     decision.update(status="manual", error="Puissance variable et arrêt pilotable requis")
                     if (
@@ -632,15 +649,15 @@ class Heating:
             wanted = min(range(len(options)), key=lambda i: abs(options[i]["watts"] - watts))
             if urgent:
                 wanted = 0
-            elif current >= 0:
-                gap = abs(options[wanted]["watts"] - options[current]["watts"])
+            elif current >= 0 and wanted != current:
+                direction = 1 if wanted > current else -1
+                current_watts = options[current]["watts"]
+                adjacent_watts = options[current + direction]["watts"]
+                gap = abs(adjacent_watts - current_watts)
                 margin = min(gap * 0.25, max(5, gap * 0.15))
-                mid = (options[wanted]["watts"] + options[current]["watts"]) / 2
-                if (wanted > current and watts < mid + margin) or (wanted < current and watts > mid - margin):
+                threshold = (adjacent_watts + current_watts) / 2 + direction * margin
+                if direction * (watts - threshold) < 0:
                     wanted = current
-                wanted = max(current - 1, min(current + 1, wanted))
-            else:
-                wanted = 1 if caps.get("start_stop") and len(options) > 1 else 0
             if (
                 not urgent
                 and last

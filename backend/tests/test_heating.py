@@ -1,9 +1,13 @@
+import asyncio
 from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock
 
 import pytest
+from chauffassistant.drivers.miners import Braiins
 from chauffassistant.models.errors import APIError
 from chauffassistant.models.protocol import stamp
 from chauffassistant.repositories.installation import Installation
+from chauffassistant.services.devices import Devices
 from chauffassistant.services.heating import Heating, Regulator, defaults, scheduled_target, validate
 
 
@@ -162,6 +166,32 @@ async def test_stale_or_overheated_master_stops_miner(tmp_path, temperature, sta
     assert miners.commands == [("m1", "mining", {"mode": "stop"}, True)]
 
 
+async def test_extended_sensor_timeout_holds_power_then_stops(tmp_path):
+    layout, config = sample()
+    installation = Installation(tmp_path)
+    installation.save(layout)
+    miners = Miners()
+    probes = Probes()
+    base = datetime.now(timezone.utc)
+    probes.list = lambda at: [{
+        "id": "s1",
+        "temperature": 19,
+        "last_seen": stamp(base),
+        "state": "online",
+    }]
+    engine = Heating(tmp_path, installation, miners, probes, Weather(), sensor_timeout=3600)
+    engine.config = config
+
+    await engine.tick(base + timedelta(minutes=59))
+    assert engine.states[0]["state"] == "holding"
+    assert engine.states[0]["decisions"][0]["status"] == "waiting"
+    assert not miners.commands
+
+    await engine.tick(base + timedelta(hours=1))
+    assert engine.states[0]["state"] == "safe"
+    assert miners.commands == [("m1", "mining", {"mode": "stop"}, True)]
+
+
 async def test_observe_never_sends_commands(tmp_path):
     layout, config = sample()
     installation = Installation(tmp_path)
@@ -185,6 +215,31 @@ async def test_manual_stop_disables_zone_and_survives_restart(tmp_path):
     await engine.guard("m1", "mining", "stop")
     assert not engine.config["zones"][0]["enabled"]
     assert not Heating(tmp_path, installation, miners, Probes(), Weather()).config["zones"][0]["enabled"]
+
+
+async def test_thermostat_allows_editing_presets_without_releasing_control(tmp_path):
+    layout, config = sample()
+    installation = Installation(tmp_path)
+    installation.save(layout)
+    devices = Devices(tmp_path)
+    engine = Heating(tmp_path, installation, devices, Probes(), Weather())
+    engine.config = config
+    devices.guard = engine.guard
+    driver = Braiins("127.0.0.1", "S9", "22.08.1-plus")
+    driver.create_preset = AsyncMock()
+    driver.save_editor = AsyncMock()
+    devices.auto_connect = AsyncMock()
+    devices.entries["m1"] = {"driver": driver, "lock": asyncio.Lock()}
+
+    await devices.command("m1", "create-preset", {"id": "eco"})
+    await devices.command("m1", "preset-editor", {"id": "normal", "revision": ""})
+    driver.create_preset.assert_awaited_once_with("eco", None)
+    driver.save_editor.assert_awaited_once_with({"id": "normal", "revision": ""})
+    await devices.command("m1", "preset-editor", {"id": "normal", "revision": "existing"})
+    driver.save_editor.assert_awaited_with({"id": "normal", "revision": "existing"})
+    with pytest.raises(APIError):
+        await devices.command("m1", "preset", {"id": "eco"})
+    assert engine.owner("m1") is not None
 
 
 async def test_calibrated_nano_does_not_reapply_unchanged_level(tmp_path):
@@ -216,6 +271,21 @@ async def test_calibrated_nano_does_not_reapply_unchanged_level(tmp_path):
     assert decision["preset"] == "low" and decision["watts"] == 100
     assert miners.commands == [("nano", "heat-mode", {"mode": "low"}, True)]
 
+
+    at = datetime.now(timezone.utc)
+    engine.last.clear()
+    miners.commands.clear()
+    miner["status"]["heat_mode"] = "low"
+    await engine.apply(miner, 300, at, False, True)
+    miner["status"]["heat_mode"] = "high"
+    decision = await engine.apply(miner, 100, at, False, True)
+    assert decision["status"] == "waiting"
+    later = at + timedelta(minutes=10)
+    await engine.apply(miner, 100, later, False, True)
+    assert miners.commands == [
+        ("nano", "heat-mode", {"mode": "high"}, True),
+        ("nano", "heat-mode", {"mode": "low"}, True),
+    ]
 
 async def test_tuner_power_ramps_by_ten_percent_and_avoids_small_rewrites(tmp_path):
     layout, config = sample()

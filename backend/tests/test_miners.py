@@ -176,3 +176,51 @@ def test_modern_verified_braiins_versions_enable_control(firmware):
 def test_unknown_braiins_version_stays_read_only():
     driver = Braiins("127.0.0.1", "S19", "99.00-plus")
     assert not driver.controlled and not driver.capabilities()["authenticate"]
+
+
+@pytest.mark.parametrize(
+    ("stats_rate", "short_rate", "expected"),
+    [("3129.79", "4000000", 3.12979), ("0", "4000000", 0), ("NaN", "4000000", 4), ("", "", None)],
+)
+async def test_avalon_realtime_hashrate_ignores_average(monkeypatch, stats_rate, short_rate, expected):
+    from chauffassistant.drivers import miners
+
+    async def exchange_stub(host, command):
+        if command == "summary":
+            return f"STATUS=S,|SUMMARY=0,MHS av=6000000,MHS 5s={short_rate}|"
+        return f"STATUS=S,|TAvg[55] GHSspd[{stats_rate}] GHSavg[6000]|"
+
+    monkeypatch.setattr(miners, "exchange", exchange_stub)
+    status = await miners.Avalon("127.0.0.1").status()
+    assert status["hashrate_available"] is (expected is not None)
+    assert status["hashrate_ths"] == pytest.approx(expected or 0)
+
+
+@pytest.mark.parametrize("running", [True, False])
+async def test_edit_active_preset_only_restarts_bosminer_while_running(running):
+    import hashlib
+    from unittest.mock import AsyncMock, Mock
+
+    driver = Braiins("127.0.0.1", "S9", "22.08.1-plus")
+    driver.active_preset = "eco"
+    raw = b"[fan_control]\nspeed = 50\n"
+    driver.current = AsyncMock(return_value=({"fan_control": {"speed": 50}}, raw))
+    driver.editor = AsyncMock(return_value={"revision": hashlib.sha256(raw).hexdigest(), "boards": []})
+    driver.status = AsyncMock(return_value={"operating_state": "running" if running else "idle"})
+    driver.resolve_preset = AsyncMock(side_effect=lambda document: document)
+    driver.validate_preset = Mock()
+    driver.remote = AsyncMock(side_effect=lambda command, data=None: raw if command.startswith("cat ") else b"")
+    driver.minimum, driver.maximum = 100, 1000
+
+    await driver.save_editor({
+        "id": "eco",
+        "revision": hashlib.sha256(raw).hexdigest(),
+        "fan_percent": 60,
+        "tuner_enabled": True,
+        "power_target": 300,
+    })
+    command, payload = driver.remote.await_args.args
+    assert b"speed = 60" in payload
+    assert "mv /etc/bosminer.toml.chauff-editor /etc/bosminer.toml.eco" in command
+    assert ("restart" in command) is running
+    assert driver.active_preset == ("eco" if running else "")

@@ -197,6 +197,19 @@ class LocalHandlers:
             match = re.fullmatch(r"/api/v1/devices/([^/]+)/presets", route)
             if match:
                 return await self.service.devices.command(match[1], "create-preset", body)
+        if method == "DELETE":
+            match = re.fullmatch(r"/api/v1/devices/([^/]+)/presets/([a-z0-9][a-z0-9_-]{0,39})", route)
+            if match:
+                miner, preset = match.groups()
+                heating = self.service.heating
+                async with heating.lock:
+                    profiles = heating.config["preset_profiles"].get(miner, [])
+                    require(
+                        not any(profile["id"] == preset for profile in profiles),
+                        "Retirez ce preset des réglages du thermostat avant de le supprimer",
+                        409,
+                    )
+                    return await self.service.devices.command(miner, "delete-preset", {"id": preset})
         if method == "DELETE" and route == "/api/v1/cloud/link":
             require(self.service.agent, "Agent cloud indisponible", 503)
             return await self.service.agent.unlink()

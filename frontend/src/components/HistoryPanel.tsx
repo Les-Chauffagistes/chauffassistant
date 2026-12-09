@@ -345,7 +345,7 @@ export function HistoryPanel({
           Exporter en CSV
         </button>
       </div>
-      <div className="table-scroll">
+      <div className="table-scroll" role="region" aria-label="Tableau des relevés" tabIndex={0}>
         <table>
           <thead>
             <tr>
