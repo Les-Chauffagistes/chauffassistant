@@ -1,6 +1,6 @@
 # ChauffAssistant — Chauffagistes Core
 
-Application locale Python 3.13 / aiohttp et Next.js / React / TypeScript pour préparer le pilotage thermique de mineurs. Le serveur n’affiche que les équipements réels détectés : aucune donnée de démonstration n’est injectée au démarrage. Les équipements simulés sont réservés aux tests.
+Application locale Python 3.13 / aiohttp et Next.js / React / TypeScript pour superviser les capteurs et piloter le chauffage par mineurs compatibles. Le serveur n’affiche que les équipements réels détectés : aucune donnée de démonstration n’est injectée au démarrage. Les équipements simulés sont réservés aux tests.
 
 Le [cadrage produit, les cas d’utilisation et la liste des fonctionnalités](docs/cadrage-produit.md) sont regroupés dans un document de travail destiné à la revue de l’équipe.
 
@@ -26,7 +26,7 @@ Voir [les prérequis des runners, les réglages GitHub et les commandes de véri
 
 ## Capteurs Zigbee
 
-Compatibilité Sonoff ZBDongle-E directement via zigbee-herdsman/Ember, sans broker MQTT ni service Zigbee2MQTT. Page Capteurs, appairage limité et renommage intégrés. Voir [la mise en route du dongle et des capteurs](docs/zigbee-zbdongle-e.md). Le backend supervise le module Node dans `zigbee/`.
+Le réseau dédié utilise le Sonoff ZBDongle-E via zigbee-herdsman/Ember. Dans **Réglages → Capteurs**, vous pouvez appairer et renommer les appareils et, si nécessaire, partager leurs données en MQTT. Le pont est relancé automatiquement en cas de déconnexion du dongle ou de blocage. Voir [la mise en route du dongle et des capteurs](docs/zigbee-zbdongle-e.md). Le backend supervise le module Node dans `zigbee/`.
 
 ## Connexion et préférences
 
@@ -44,7 +44,7 @@ Le backend Python se lance avec `python -m chauffassistant local`. Next.js recha
 
 ## Presets BOSminer
 
-Deux vues de puissance : **Tuner** avec cible en watts, et **Preset** avec snapshots, imports TOML et éditeur de profils Low/High/Shutdown/Tuner. Les presets peuvent être créés et modifiés sans lancer le mineur. Lire [le fonctionnement, les validations et le retour au tuner](docs/bosminer-presets.md). Les presets existants sont lus en SSH après connexion. Les profils manuels sont acceptés, les protections du firmware restent conservées.
+Deux vues de puissance : **Tuner** avec cible en watts, et **Preset** avec snapshots, imports TOML et éditeur de profils Low/High/Shutdown/Tuner. Les presets peuvent être créés, importés et modifiés sous thermostat. Modifier le preset utilisé par un mineur en fonctionnement redémarre BOSminer pour appliquer la modification. Les presets inactifs sont enregistrés pour une utilisation ultérieure. Lire [le fonctionnement, les validations et le retour au tuner](docs/bosminer-presets.md). Les presets existants sont lus en SSH après connexion. Les profils manuels sont acceptés, les protections du firmware restent conservées.
 
 ## Docker Compose
 
@@ -95,7 +95,7 @@ Routes préfixées par `/api/v1` :
 | PUT | `/devices/{id}/heat-mode` | `{"mode":"low"}` (Avalon) |
 | PUT | `/devices/{id}/reboot` | `{}` (Avalon) |
 
-Pour le S9 22.08.1, connecter les contrôles sur sa carte avec ses identifiants Braiins. Les routes `credentials`, `power-target`, `fan` et `mining` sont décrites dans le contrat Braiins. La ventilation manuelle est acceptée ; les paramètres de refroidissement et protections du firmware sont conservés. Les commandes de matériel sont autorisées seulement en mode MANUAL. Les IDs réels sont fournis par la découverte. Aucune API de commande shell/SSH arbitraire.
+Pour le S9 22.08.1, connecter les contrôles sur sa carte avec ses identifiants Braiins. Les routes `credentials`, `power-target`, `fan` et `mining` sont décrites dans le contrat Braiins. La ventilation manuelle est acceptée ; les paramètres de refroidissement et protections du firmware sont conservés. Les commandes manuelles de pilotage requièrent le mode manuel. Sous thermostat, la création et l’édition des presets restent accessibles. Les IDs réels sont fournis par la découverte. Aucune API de commande shell/SSH arbitraire.
 
 ## Développement et vérification
 
@@ -136,13 +136,15 @@ Le serveur local utilise `python -m chauffassistant local`. Le pont Zigbee Node.
 - Étendre les contrôles Braiins à d’autres versions après vérification de leurs contrats ; valider les écritures sur le matériel après connexion de l’utilisateur.
 - Brancher le stockage PostgreSQL si nécessaire pour les déploiements plus importants.
 - Étendre les intégrations Zigbee selon les besoins ; la régulation multizone et les protections sur sondes périmées sont décrites dans [la documentation des thermostats](docs/thermostats.md).
-- Calibrer les niveaux thermiques Avalon, ajouter SSE, planification et automatisations.
+- Étendre la calibration et les automatisations aux équipements compatibles.
 
 Le MVP complet n’est pas encore livré ; ce dépôt fournit le socle et les premiers drivers réseau.
 
-## Dashboard, paramètres et historique
+## Interface web et smartphone
 
-L’interface reprend le logo officiel et les couleurs des Chauffagistes. Le **Dashboard** présente les totaux et les maisons, leurs pièces et leurs mineurs/capteurs. Les équipements non affectés restent visibles. **Paramètres** regroupe les maisons/pièces, les affectations, la découverte et les réglages des mineurs, ainsi que l’appairage des capteurs. L’organisation est appliquée avec « Enregistrer l’organisation ».
+L’interface reprend le logo officiel et les couleurs des Chauffagistes. La vue **Maisons** présente les totaux et les maisons, leurs pièces et leurs mineurs/capteurs. Les équipements non affectés restent visibles. **Réglages** regroupe les maisons/pièces, les affectations, la découverte et les réglages des mineurs, ainsi que l’appairage des capteurs. L’organisation est appliquée avec « Enregistrer l’organisation ».
+
+Sur smartphone, la navigation reste accessible en bas de l’écran. Dans **Réglages**, toucher une catégorie ouvre son formulaire et le bouton **Catégories des réglages** ramène à la liste. Les courbes et les tableaux se parcourent au doigt. Voir le [guide illustré](docs/documentation-ui.md).
 
 L’organisation est stockée dans `STATE_DIR/installation/installation.json`. Le backend collecte la télémétrie chaque minute, même sans navigateur ouvert. L’historique conserve les relevés et les actions HTTP (sans corps de requêtes ni identifiants), dans des fichiers JSONL quotidiens, pendant 30 jours. Les affectations au moment du relevé sont conservées après les déplacements d’équipements. Les périodes antérieures à la mise en service ne sont pas reconstituées. Les températures ASIC restent distinctes des températures ambiantes ; les mesures indisponibles ou périmées sont exclues des courbes.
 
@@ -150,7 +152,7 @@ Routes : `GET/PUT /api/v1/installation` et `GET /api/v1/history` (filtres `since
 
 ## Thermostats par zone
 
-Consignes globales et locales, master explicite, profils thermiques et météo, estimation progressive des pertes, simulation et pilotage des mineurs compatibles : voir [la configuration et les limites de la régulation](docs/thermostats.md). Le pilotage est désactivé par défaut.
+Consignes globales et locales, master explicite, profils thermiques et météo, estimation progressive des pertes, simulation et pilotage des mineurs compatibles : voir [la configuration et les limites de la régulation](docs/thermostats.md). Le pilotage est désactivé par défaut. Les mineurs calibrés peuvent sauter des paliers selon le besoin. La durée maximale sans mesure est de 15 minutes par défaut et se configure avec `SENSOR_STALE_AFTER`.
 
 ### Programmation du thermostat
 

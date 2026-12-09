@@ -103,6 +103,18 @@ export default function App({ version }: { version: string }) {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [message, setMessage] = useState("");
+  const settingsMenu = useRef<HTMLElement>(null);
+  const settingsHeading = useRef<HTMLHeadingElement>(null);
+
+  function chooseSettings(name: string) {
+    setTab(name);
+    setMessage("");
+    setError("");
+    if (window.matchMedia("(max-width: 760px)").matches) {
+      requestAnimationFrame(() => settingsHeading.current?.focus());
+    }
+  }
+
   const refresh = useCallback(async () => {
     setBusy(true);
     try {
@@ -212,7 +224,7 @@ export default function App({ version }: { version: string }) {
           <span className="brand-mark"><img src="/chauffassistant.png" alt="ChauffAssistant" /></span>
           <small><img src="/chauffagistes.png" alt="" /> by Les Chauffagistes</small>
         </a>
-        <nav aria-label="Navigation principale">
+        <nav className="main-nav" aria-label="Navigation principale">
           {[
             "Maisons",
             "Thermostats",
@@ -222,6 +234,7 @@ export default function App({ version }: { version: string }) {
           ].map((item) => (
             <button
               key={item}
+              aria-label={item}
               className={page === item ? "active" : ""}
               aria-current={page === item ? "page" : undefined}
               onClick={() => {
@@ -232,7 +245,10 @@ export default function App({ version }: { version: string }) {
               }}
             >
               <Icon name={item} />
-              {item}
+              <span className="nav-label">{item}</span>
+              <span className="nav-short-label" aria-hidden="true">
+                {item === "Documentation" ? "Doc" : item}
+              </span>
             </button>
           ))}
         </nav>
@@ -348,6 +364,8 @@ export default function App({ version }: { version: string }) {
           <div className="settings-layout">
             <nav
               className="settings-nav tabs"
+              ref={settingsMenu}
+              tabIndex={-1}
               aria-label="Catégories des réglages"
             >
               <p className="eyebrow">Paramètres</p>
@@ -363,11 +381,7 @@ export default function App({ version }: { version: string }) {
                     disabled={item.disabled}
                     title={item.disabled ? item.description : undefined}
                     aria-controls="settings-content"
-                    onClick={() => {
-                      setTab(item.name);
-                      setMessage("");
-                      setError("");
-                    }}
+                    onClick={() => chooseSettings(item.name)}
                   >
                     <span className="settings-label">
                       <Icon name={item.name} />
@@ -387,7 +401,13 @@ export default function App({ version }: { version: string }) {
               aria-label={tab}
             >
               <div className="settings-intro">
-                <p className="eyebrow">Réglages / {tab}</p>
+                <button
+                  className="outline settings-back"
+                  onClick={() => settingsMenu.current?.focus()}
+                >
+                  ← Catégories des réglages
+                </button>
+                <h2 className="eyebrow" ref={settingsHeading} tabIndex={-1}>Réglages / {tab}</h2>
                 <p>
                   {
                     settingsSections.find((item) => item.name === tab)

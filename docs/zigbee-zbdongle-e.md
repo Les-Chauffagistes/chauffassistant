@@ -60,7 +60,7 @@ Par défaut, les données sont dans `~/.config/chauffassistant/zigbee` :
 
 Le répertoire est créé en mode 0700. Sauvegarder cet ensemble pour conserver le réseau. Ne pas supprimer les données pour résoudre un problème de démarrage. Les anciennes configurations `.zigbee-runtime`/`.zigbee.env` du prototype MQTT ne sont ni migrées ni supprimées automatiquement. Ne pas faire fonctionner deux programmes simultanément sur le même dongle.
 
-Le processus Node est démarré par Go, relancé après une déconnexion/erreur et arrêté avec le backend. L’IPC accepte l’ouverture/fermeture d’appairage et le renommage d’une sonde connue. Les réglages du coordinateur sont validés et sauvegardés par Go, puis appliqués lors d’une reconnexion du module. Il ne fournit aucune commande arbitraire, reset ou flash via HTTP.
+Le backend Python supervise le pont Node. Il le relance après une déconnexion USB ou une absence de signal de vie du processus, en conservant les associations du réseau. Une sonde sur pile reprend ses mesures quand elle recommence à transmettre. Les réglages du coordinateur sont validés et sauvegardés par le backend, puis appliqués à la reconnexion du module.
 
 Le périmètre de péremption reste configurable via `SENSOR_STALE_AFTER` (15 minutes par défaut). Un rapport de batterie ne rafraîchit pas l’âge de la température. Une déconnexion USB rend les capteurs hors ligne ; les données déjà reçues restent consultables.
 
