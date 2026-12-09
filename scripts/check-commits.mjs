@@ -11,15 +11,15 @@ export function isConventionalCommit(subject) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  let subjects;
-  if (process.env.PR_TITLE) subjects = [process.env.PR_TITLE];
-  else {
-    const before = process.env.BASE_SHA;
-    const range = before && !/^0+$/.test(before) ? `${before}..HEAD` : 'HEAD';
-    subjects = execFileSync('git', ['log', '--no-merges', '--format=%s', ...(range === 'HEAD' ? ['-1'] : []), range], {encoding: 'utf8'}).trim().split('\n').filter(Boolean);
-  }
-  const valid = process.env.PR_TITLE ? isConventional : isConventionalCommit;
-  const invalid = subjects.filter(subject => !valid(subject));
+  const title = process.env.PR_TITLE;
+  const before = process.env.BASE_SHA;
+  const range = before && !/^0+$/.test(before) ? `${before}..HEAD` : 'HEAD';
+  const subjects = execFileSync(
+    'git', ['log', '--no-merges', '--format=%s', ...(range === 'HEAD' ? ['-1'] : []), range],
+    {encoding: 'utf8'},
+  ).trim().split('\n').filter(Boolean);
+  const invalid = subjects.filter(subject => !isConventionalCommit(subject));
+  if (title && !isConventional(title)) invalid.unshift(title);
   if (invalid.length) {
     console.error('Conventional Commits requis : type(scope): description, par exemple feat(heating): add zone schedules.');
     for (const subject of invalid) console.error(JSON.stringify(subject));
