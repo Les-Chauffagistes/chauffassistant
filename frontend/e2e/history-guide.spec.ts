@@ -82,9 +82,13 @@ test("documentation chapters have real screenshots and the application shows its
   scenario,
 }) => {
   await page.goto("/");
-  const logo = page.locator(".brand").getByRole("img", { name: "ChauffAssistant" });
+  const logo = page
+    .locator(".brand")
+    .getByRole("img", { name: "ChauffAssistant" });
   await expect(logo).toBeVisible();
-  await expect.poll(() => logo.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  await expect
+    .poll(() => logo.evaluate((image: HTMLImageElement) => image.naturalWidth))
+    .toBeGreaterThan(0);
   await expect(page.locator(".brand small")).toHaveText("by Les Chauffagistes");
   await expect(page.locator("footer")).toContainText(
     `Version ${applicationVersion}`,
@@ -96,8 +100,8 @@ test("documentation chapters have real screenshots and the application shows its
   const chapters = page
     .getByRole("navigation", { name: "Chapitres de documentation" })
     .getByRole("button");
-  await expect(chapters).toHaveCount(9);
-  for (let i = 0; i < 9; i++) {
+  await expect(chapters).toHaveCount(11);
+  for (let i = 0; i < 11; i++) {
     await chapters.nth(i).click();
     const image = page.locator(".guide-figure img");
     await expect(image).toBeVisible();
@@ -117,4 +121,29 @@ test("documentation chapters have real screenshots and the application shows its
     path: `../artifacts/ui-proposal/documentation-${test.info().project.name}.png`,
     fullPage: true,
   });
+});
+
+test("guide search and annotated zoom work on small screens", async ({
+  page,
+  scenario,
+}) => {
+  await page.goto("/");
+  await page
+    .locator(".main-nav")
+    .getByRole("button", { name: "Documentation" })
+    .click();
+  await page.getByLabel("Rechercher dans le guide").fill("mesure perimee");
+  await page
+    .getByRole("button", { name: "Comprendre les thermostats" })
+    .click();
+  await expect(page.locator(".guide-article")).toContainText("Master absent");
+  await page.getByRole("button", { name: "Agrandir la capture" }).click();
+  await expect(page.locator(".enlarged svg > g")).toHaveCount(3);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await page.getByText("Retour au sommaire").click();
+  await expect(page.locator(".guide-nav button")).toHaveCount(11);
 });

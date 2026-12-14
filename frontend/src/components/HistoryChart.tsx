@@ -101,9 +101,6 @@ export function HistoryChart({
           aria-describedby={description}
           onPointerMove={selectPoint}
           onPointerDown={selectPoint}
-          onPointerLeave={(event) => {
-            if (event.pointerType === "mouse") setSelected(null);
-          }}
         >
           <title>
             {label} en {unit}, du {date(start)} au {date(end)}
@@ -227,6 +224,10 @@ export function HistoryChart({
               : `${date(start)} — ${number(valid[0].value!)} ${unit}`
           }
           onFocus={() => setSelected(activeIndex ?? 0)}
+          onKeyDown={(event) => {
+            if (event.key === "Home") setSelected(0);
+            if (event.key === "End") setSelected(valid.length - 1);
+          }}
           onChange={(e) => setSelected(Number(e.target.value))}
         />
       </label>

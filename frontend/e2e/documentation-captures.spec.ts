@@ -117,9 +117,9 @@ test("generate documentation screenshots with demonstration data only", async ({
     .getByRole("button", { name: "Ajouter une plage horaire", exact: true })
     .first()
     .click();
-  await page.locator(".schedule-editor").first().scrollIntoViewIfNeeded();
+  await page.locator(".schedule-row input[type=number]").first().fill("18");
   await capture("schedule", [
-    page.locator(".schedule-editor"),
+    page.locator(".settings-content .check").first(),
     page.locator(".schedule-row"),
     page
       .getByRole("button", { name: "Enregistrer la régulation", exact: true })
@@ -140,14 +140,17 @@ test("generate documentation screenshots with demonstration data only", async ({
   await capture("pools", [
     page.getByRole("heading", { name: "Pools de minage", exact: true }),
     page.locator(".settings-content fieldset").first(),
-    page.locator(".settings-content"),
+    page.getByRole("button", { name: "Enregistrer les réglages", exact: true }),
   ]);
   await settings("Capteurs");
   await expect(page.getByLabel("Canal Zigbee")).toBeVisible();
   await capture("sensors", [
     page.getByRole("heading", { name: "Coordinateur Zigbee", exact: true }),
     page.getByRole("button", { name: "Autoriser l’appairage", exact: true }),
-    page.getByRole("heading", { name: "Capteurs Zigbee", exact: true }),
+    page.getByRole("heading", {
+      name: "Capteurs de l’installation",
+      exact: true,
+    }),
   ]);
   await navigation
     .getByRole("button", { name: "Maisons", exact: true })
@@ -162,6 +165,41 @@ test("generate documentation screenshots with demonstration data only", async ({
     page.locator(".history-filters"),
     page.locator(".chart-viewport"),
     page.getByRole("button", { name: "Exporter en CSV", exact: true }),
+  ]);
+  await settings("Capteurs");
+  await page
+    .getByRole("button", { name: "Ajouter une source de capteurs" })
+    .click();
+  await page.getByRole("radio", { name: /^Réseau existant/ }).check();
+  await page.getByLabel("Méthode de connexion").selectOption("zigbee2mqtt");
+  await capture("external", [
+    page.getByLabel("Méthode de connexion"),
+    page.getByLabel("Adresse du broker"),
+    page.getByRole("button", { name: "Tester la connexion" }),
+  ]);
+  await settings("Accès local");
+  await capture("account", [
+    page.getByLabel("Identifiant", { exact: true }),
+    page.getByLabel("Mot de passe", { exact: true }),
+    page.getByRole("button", { name: "Activer le compte administrateur" }),
+  ]);
+  await page.route("**/api/v1/updates", (route) =>
+    route.fulfill({
+      json: {
+        current_version: "0.3.0",
+        channel: "stable",
+        managed: true,
+        enabled: true,
+        can_install: true,
+        available: false,
+      },
+    }),
+  );
+  await settings("Mises à jour");
+  await capture("updates", [
+    page.getByText("Version installée", { exact: true }),
+    page.getByRole("button", { name: "Rechercher une mise à jour" }),
+    page.getByRole("button", { name: "Installer et redémarrer" }),
   ]);
   await writeFile(
     "src/lib/documentation-captures.json",

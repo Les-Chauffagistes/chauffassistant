@@ -313,3 +313,154 @@ input:not([type="range"]), select, textarea { background-color: var(--bg-main); 
   .app-footer a { display: inline-flex; align-items: center; min-height: 44px; }
   .auth-screen { grid-template-columns: minmax(0, 540px); padding: 16px; }
 }
+
+/* Tableau de bord et navigation */
+:root{--bg-main:#111417;--bg-alt:#1b2025;--bg-soft:#252c33;--border-color:#384149;--text-main:#f6f7f8;--text-muted:#b1bcc6;--accent:#ffa367;--accent-soft:#ffa36719}
+.layout :is(.outline,.primary,input,select,textarea),.zone-dialog button{border-radius:10px;min-height:44px}
+.layout>aside,.layout nav.main-nav{background:var(--bg-main)}
+.layout main>header{margin-bottom:20px}
+.layout main>header h1{font-size:clamp(1.6rem,3vw,2.1rem);letter-spacing:-.04em}
+.layout .stats,.overview .rooms-list{display:grid;gap:14px;border:0;padding:0;margin:0 0 22px}
+.layout .stats article,.overview .room,.trend,.zone-dialog{background:var(--bg-alt);border:1px solid var(--border-color);border-radius:18px;padding:20px;min-width:0}
+.layout .stats article p,.overview .room h3{display:flex;align-items:center;gap:8px}
+.layout .stats article:nth-child(n+3) strong{color:#80d9bf}
+.layout .stats strong{font-weight:600;font-size:1.75rem}
+.layout .stats article span{font-size:.77rem}
+.overview{display:flex;flex-direction:column;gap:18px}
+.overview .rooms-list{grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr))}
+.overview .room{display:flex;flex-direction:column;align-items:stretch;gap:10px;overflow-wrap:anywhere}
+.overview .room>.section-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+.overview .room h3{margin:0;font-size:1.05rem}
+.overview .room h3 svg,.plan-link{color:var(--accent)}
+.overview .room-temperature{font-size:1.7rem;font-weight:600}
+.overview .room-note{align-self:flex-end;margin:-12px 0 0;font-size:.8rem}
+.overview .room-summary{flex-flow:row wrap;gap:6px 12px;padding:0}
+.overview .room-equipment{border-top:1px solid var(--border-color);margin-top:6px}
+.target-box{background:var(--bg-main);border-radius:13px;padding:14px 12px 0;font-size:.875rem}
+.target-box span{color:#80d9bf}
+.target-buttons,.trend-top{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.target-buttons{margin-top:10px}
+.target-buttons button{flex:1;min-width:44px}
+.target-box .target-buttons button:nth-child(2){flex:5;color:var(--accent);font-weight:650;font-size:.92rem;padding:4px}
+.target-box button:not(:nth-child(2)){font-size:1.15rem}
+.target-box .plan-link{background:none;border:none;padding:0;font-size:.85rem}
+.target-box small{display:block;color:var(--text-muted)}
+.zone-dialog{width:min(520px,94vw);color:var(--text-main);max-height:85dvh}
+.zone-dialog::backdrop{background:#05080bcc}
+.zone-dialog form{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+.zone-dialog input{width:100%;min-width:0}
+.trend-top h2{margin:0 auto 0 0;font-size:1.15rem}
+.trend-top select{width:auto;max-width:100%}
+.trend-top button[aria-pressed=true],.layout nav.main-nav button.active{background:var(--accent-soft);color:var(--accent);border-color:transparent}
+.trend .history-chart{padding:0;border:0;margin:10px 0 0}
+.trend .history-chart>p.muted,.trend .chart-caption{display:none}
+.trend .chart-viewport svg{display:block;width:100%;touch-action:pan-y}
+.trend .chart-readout{font-size:.82rem;margin:0;min-height:0}
+.trend .chart-slider{margin:0;font-size:.8rem}
+@media(min-width:1051px){
+.layout{display:grid;grid-template-columns:230px minmax(0,1fr);align-items:start}
+.layout>aside{position:sticky;top:0;height:100dvh;overflow:auto;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;padding:32px 18px;gap:36px;border-right:1px solid var(--border-color)}
+.layout nav.main-nav{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:6px;flex:1;margin:0}
+.layout nav.main-nav button{padding:14px;justify-content:flex-start;border-radius:12px;border:0;min-height:48px}
+.layout main{width:100%;margin:0 auto}
+.layout>footer{grid-column:2}
+.trend .history-chart{display:grid;grid-template-columns:minmax(0,2.5fr) minmax(180px,1fr);gap:8px 20px;align-items:center}
+.trend .chart-viewport{grid-row:1/3}
+.trend .chart-readout{align-self:end}
+.trend .chart-slider{align-self:start}
+}
+@media(max-width:900px){
+.layout .stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.layout .stats article,.overview .room,.trend{padding:14px}
+.layout .stats article p{margin:0;font-size:.8rem}
+.layout .stats strong{font-size:1.45rem}
+.trend{order:2}
+.trend-top select{width:100%}
+.trend .chart-viewport svg{min-width:490px}
+.layout main>header .page-description{display:none}
+}
+.target-box button.plan-link{font-size:.875rem;min-height:44px}
+@media(min-width:370px) and (max-width:760px){
+.layout main>header:has(+.stats){grid-template-columns:1fr auto;align-items:center}
+}
+@media(max-width:900px){
+.trend .chart-viewport svg{touch-action:pan-x pan-y}
+.overview .house{margin-top:0}
+}
+.history-chart .chart-active { pointer-events: none; }
+
+/* Thermostats et catégories de réglages */
+.climate-head,.heating-panel .thermal-zone,.layout .settings-nav,.layout .settings-content{
+ background:var(--bg-alt);border:1px solid var(--border-color);border-radius:18px;padding:20px;min-width:0
+}
+.climate-head,.heating-panel .thermal-zones{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,410px),1fr));gap:18px;border:0;margin-bottom:20px}
+.climate-head .thermostat-strip,.climate-head .thermal-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0;border:0;flex-wrap:wrap}
+.climate-head .thermal-summary>span{flex:1;background:var(--bg-main);padding:12px;border-radius:12px;font-size:.85rem}
+.climate-head .thermal-summary b{display:block;font-size:1.28rem;margin:4px 0 0;white-space:nowrap}
+.climate-head .thermostat-strip>span,.thermal-zone.holding .zone-status{color:#80d9bf}
+.thermal-zone .zone-overview{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.thermal-zone .zone-name{width:100%;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;overflow-wrap:anywhere}
+.thermal-zone .zone-name h3,.settings-intro h2{display:flex;align-items:center;gap:9px;margin:0}
+.zone-name svg,.settings-intro svg,.layout .settings-label svg{color:var(--accent)}
+.thermal-zone .zone-status{border-radius:20px;padding:5px 12px;background:var(--bg-main);font-size:.84rem}
+.thermal-zone .zone-temperature{gap:14px;flex-wrap:wrap}
+.thermal-zone .zone-temperature strong{font-size:2rem;font-weight:600}
+.thermal-zone .zone-temperature span,.thermal-zone .zone-demand span{font-size:.82rem}
+.thermal-zone .zone-demand strong{font-size:1.1rem}
+.zone-actions{display:grid;grid-template-columns:44px 1fr 44px auto;gap:6px;margin:16px 0;background:var(--bg-main);border-radius:14px;padding:8px}
+.zone-actions .outline{font-size:.9rem;padding:6px;color:var(--accent)}
+.zone-actions button:nth-child(odd){font-size:1.2rem;color:var(--text-main)}
+.thermal-zone .prediction-metrics{font-size:.8rem;color:var(--text-muted)}
+.thermal-zone .disclosure summary{padding:12px 0;color:var(--accent)}
+.layout .settings-nav{padding:14px}
+.settings-search{display:grid;gap:8px;grid-column:1/-1;font-weight:600}
+.settings-search input{width:100%;min-width:0;background:var(--bg-main)}
+.layout .settings-nav button.active{background:var(--accent-soft);color:var(--accent);border-color:transparent}
+.layout .settings-nav button{border-radius:11px;min-height:46px}
+.layout .settings-nav .settings-group{margin:18px 10px 6px}
+.layout .settings-intro h2{font-size:1.13rem;letter-spacing:normal;color:var(--text-main);text-transform:none;margin-bottom:8px}
+.layout .settings-content :is(fieldset,.device,.disclosure){border-radius:13px;border-color:var(--border-color)}
+.layout .settings-content :is(input:not([type=checkbox],[type=radio]),select,textarea){background:var(--bg-main);max-width:100%}
+.layout input:is([type=checkbox],[type=radio]){min-height:0;accent-color:var(--accent)}
+#settings-content{scroll-margin-top:16px}
+@media(max-width:1250px){
+.layout .settings-content .grid{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:760px){
+.layout .settings-nav,.layout .settings-content,.climate-head,.heating-panel .thermal-zone{padding:14px}
+.layout .settings-nav button{background:var(--bg-main);padding:9px;font-size:.875rem}
+.layout .settings-nav button>span:last-child{display:none}
+.layout .settings-nav .settings-label{gap:5px}
+.layout .settings-nav .settings-label svg{flex-shrink:0}
+.layout .settings-nav .settings-help{margin:6px 0 0;font-size:.8rem}
+.layout .settings-intro .settings-back{position:sticky;top:6px;background:var(--bg-main)}
+}
+@media(max-width:500px){
+.zone-actions{grid-template-columns:44px 1fr 44px}
+.zone-actions button:last-child{grid-column:1/-1}
+.climate-head .thermostat-strip>button{margin:0}
+}
+
+/* Documentation embarquée */
+.guide-search{grid-column:1/-1;display:grid;min-width:0;gap:8px;margin-bottom:12px}
+.guide-search input{width:100%;min-width:0;background:var(--bg-main)}
+.layout .guide-nav{padding:14px;border-radius:18px}
+.layout .guide-nav button{white-space:normal;overflow-wrap:anywhere;min-width:0;height:auto}
+.guide-scroll{max-height:58dvh;overflow:auto;overscroll-behavior-x:contain;margin-top:12px;border-radius:12px}
+.guide-scroll.enlarged .annotated-capture{min-width:1360px}
+.guide-scroll:focus-visible{outline:2px solid var(--accent)}
+#guide-title{scroll-margin-top:20px;margin:14px 0}
+.guide-article .guide-more{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:14px}
+.guide-more section{background:var(--bg-alt);padding:18px;border:1px solid var(--border-color);border-radius:16px;overflow-wrap:anywhere}
+.guide-more section h3,.guide-note h3{margin:0 0 8px;font-size:1rem}
+.guide-more section p{color:var(--text-muted);margin:0}
+.guide-actions{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;margin-top:20px}
+@media(min-width:901px){
+.layout .guide-nav{position:sticky;top:12px;max-height:calc(100dvh - 24px);overflow:auto}
+.layout .guide-return{display:none}
+}
+@media(max-width:600px){
+.layout .guide-nav button{font-size:.84rem;gap:6px;padding:8px}
+.guide-article h2{font-size:1.28rem}
+.guide-steps li{gap:10px}
+}
