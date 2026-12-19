@@ -3,7 +3,7 @@ import {test, expect} from './fixtures'
 test('room readings link to the equipment history without exposing settings', async ({page, scenario}) => {
   await page.goto('/')
   await expect(page.getByRole('heading', {name: 'Maison principale', exact: true})).toBeVisible()
-  await expect(page.locator('main input')).toHaveCount(0)
+  await expect(page.locator('main input:not([type=range])')).toHaveCount(0)
   await expect(page.locator('.room').filter({has: page.getByRole('heading', {name: 'Séjour', exact: true})}).locator('.room-temperature')).toContainText('20.1')
   await page.getByRole('button', {name: 'Historique de Sonde séjour', exact: true}).click()
   await expect(page.getByRole('heading', {name: 'Historique', exact: true})).toBeVisible()
@@ -164,3 +164,32 @@ test('smart plug history charts saved watts including zero and gaps for stale re
  await page.getByLabel('Mesure',{exact:true}).selectOption('energy');
  await expect(page.getByRole('img',{name:'Évolution de energy'})).toBeVisible();
 });
+
+test('shared target requires confirmation and preserves the other zone',async({page,scenario})=>{
+ await page.goto('/')
+ await page.getByRole('button',{name:'Augmenter la consigne de Pièces de vie'}).first().click()
+ const dialog=page.getByRole('dialog')
+ await expect(dialog).toContainText('Bureau')
+ await dialog.getByText('Ajouter une plage horaire').click()
+ await expect(dialog.getByLabel('Début')).toBeVisible()
+ await dialog.getByText('Annuler').click()
+ expect(scenario.heating.zones[0].target).toBeNull()
+ await page.getByRole('button',{name:'Augmenter la consigne de Pièces de vie'}).first().click()
+ await dialog.getByText('Enregistrer').click()
+ await expect(dialog).toHaveCount(0)
+ expect(scenario.heating.zones.map(z=>z.target)).toEqual([20.5,19])
+})
+
+test('thermostat shortcut and settings search',async({page,scenario})=>{
+ await page.goto('/')
+ const nav=page.getByRole('navigation',{name:'Navigation principale'})
+ await nav.getByRole('button',{name:'Thermostats'}).click()
+ await page.locator('.zone-actions').first().getByText('Programmation').click()
+ await page.getByRole('dialog').getByText('Annuler').click()
+ expect(scenario.heating.zones[0].target).toBeNull()
+ await nav.getByRole('button',{name:'Réglages'}).click()
+ await page.getByLabel('Trouver un réglage').fill('zigbee')
+ await expect(page.locator('.settings-nav button')).toHaveCount(1)
+ await page.locator('.settings-nav button').click()
+ await expect(page.getByRole('heading',{name:'Réglages / Capteurs'})).toBeVisible()
+})

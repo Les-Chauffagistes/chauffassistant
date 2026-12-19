@@ -16,6 +16,11 @@ import { SensorSourcesPanel } from "./components/SensorSourcesPanel";
 import { UpdatesPanel } from "./components/UpdatesPanel";
 import { MinersPanel } from "./components/MinersPanel";
 import { LocalAccountPanel, LocalLogout } from "./components/LocalAuth";
+const searchText = (value: string) =>
+  value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
 const settingsSections = [
   {
     name: "Accès local",
@@ -63,8 +68,7 @@ const settingsSections = [
     name: "Accès à distance",
     group: "Connexion",
     disabled: true,
-    description:
-      "En cours de développement.",
+    description: "En cours de développement.",
   },
 ];
 const pageDescriptions: Record<string, string> = {
@@ -103,15 +107,30 @@ export default function App({ version }: { version: string }) {
     [busy, setBusy] = useState(false),
     [error, setError] = useState(""),
     [message, setMessage] = useState("");
+  const [query, search] = useState("");
+  const categories = settingsSections.filter((item) =>
+    searchText(item.name + " " + item.group + " " + item.description).includes(
+      searchText(query.trim()),
+    ),
+  );
+  useEffect(() => {
+    search("");
+  }, [page]);
   const settingsMenu = useRef<HTMLElement>(null);
   const settingsHeading = useRef<HTMLHeadingElement>(null);
 
   function chooseSettings(name: string) {
     setTab(name);
+    search("");
     setMessage("");
     setError("");
     if (window.matchMedia("(max-width: 760px)").matches) {
-      requestAnimationFrame(() => settingsHeading.current?.focus());
+      requestAnimationFrame(() => {
+        settingsHeading.current?.focus({ preventScroll: true });
+        document
+          .getElementById("settings-content")
+          ?.scrollIntoView({ block: "start" });
+      });
     }
   }
 
@@ -221,8 +240,12 @@ export default function App({ version }: { version: string }) {
       </a>
       <aside>
         <a className="brand app-brand" href="/">
-          <span className="brand-mark"><img src="/chauffassistant.png" alt="ChauffAssistant" /></span>
-          <small><img src="/chauffagistes.png" alt="" /> by Les Chauffagistes</small>
+          <span className="brand-mark">
+            <img src="/chauffassistant.png" alt="ChauffAssistant" />
+          </span>
+          <small>
+            <img src="/chauffagistes.png" alt="" /> by Les Chauffagistes
+          </small>
         </a>
         <nav className="main-nav" aria-label="Navigation principale">
           {[
@@ -257,7 +280,9 @@ export default function App({ version }: { version: string }) {
       <main id="contenu" tabIndex={-1}>
         <header>
           <div>
-            <p className="eyebrow">ChauffAssistant · Votre installation</p>
+            <p className="eyebrow">
+              {page === "Maisons" ? "Vue d’ensemble" : "ChauffAssistant"}
+            </p>
             <h1 ref={heading} tabIndex={-1}>
               {page}
             </h1>
@@ -368,11 +393,22 @@ export default function App({ version }: { version: string }) {
               tabIndex={-1}
               aria-label="Catégories des réglages"
             >
-              <p className="eyebrow">Paramètres</p>
-              {settingsSections.map((item, index) => (
+              <label className="settings-search">
+                Trouver un réglage
+                <input
+                  type="search"
+                  placeholder="Zigbee, mot de passe…"
+                  value={query}
+                  onChange={(e) => search(e.target.value)}
+                />
+              </label>
+              {!categories.length && (
+                <p role="status">Aucune catégorie trouvée.</p>
+              )}
+              {categories.map((item, index) => (
                 <div key={item.name}>
                   {(index === 0 ||
-                    settingsSections[index - 1].group !== item.group) && (
+                    categories[index - 1].group !== item.group) && (
                     <p className="settings-group">{item.group}</p>
                   )}
                   <button
@@ -385,7 +421,8 @@ export default function App({ version }: { version: string }) {
                   >
                     <span className="settings-label">
                       <Icon name={item.name} />
-                      {item.name}{item.disabled && <small>En développement</small>}
+                      {item.name}
+                      {item.disabled && <small>En développement</small>}
                     </span>
                     <span aria-hidden="true">→</span>
                   </button>
@@ -403,11 +440,16 @@ export default function App({ version }: { version: string }) {
               <div className="settings-intro">
                 <button
                   className="outline settings-back"
-                  onClick={() => settingsMenu.current?.focus()}
+                  onClick={() => {
+                    settingsMenu.current?.focus();
+                    settingsMenu.current?.scrollIntoView();
+                  }}
                 >
                   ← Catégories des réglages
                 </button>
-                <h2 className="eyebrow" ref={settingsHeading} tabIndex={-1}>Réglages / {tab}</h2>
+                <h2 className="eyebrow" ref={settingsHeading} tabIndex={-1}>
+                  <Icon name={tab} /> Réglages / {tab}
+                </h2>
                 <p>
                   {
                     settingsSections.find((item) => item.name === tab)

@@ -49,6 +49,7 @@ export function ScheduleEditor({
             />
           </label>
           <button
+            type="button"
             className="outline danger"
             onClick={() => onChange(value.filter((_, i) => i !== index))}
           >
@@ -57,6 +58,7 @@ export function ScheduleEditor({
         </div>
       ))}
       <button
+        type="button"
         className="outline"
         disabled={value.length >= 48}
         onClick={() =>

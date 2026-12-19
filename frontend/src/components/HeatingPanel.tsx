@@ -1,3 +1,5 @@
+import { ZoneDialog } from "./Overview";
+import { Icon } from "./Icon";
 import { useEffect, useState } from "react";
 import type { Installation, Equipment } from "../models/installation";
 import { createID } from "../lib/id";
@@ -72,6 +74,12 @@ export function HeatingPanel({
   configure?: boolean;
   onConfigure?: () => void;
 }) {
+  const [editing, edit] = useState<{
+    zone: Zone;
+    config: Config;
+    delta: number;
+  } | null>(null);
+  const [revision, reload] = useState(0);
   const [config, setConfig] = useState<Config | null>(null),
     [states, setStates] = useState<State[]>([]),
     [busy, setBusy] = useState(false),
@@ -92,7 +100,7 @@ export function HeatingPanel({
         if (alive) {
           setStates(data.zones);
           setConfig((old) =>
-            old ? fill(old, layout) : fill(data.config, layout),
+            old && configure ? fill(old, layout) : fill(data.config, layout),
           );
         }
       } catch (e) {
@@ -105,7 +113,7 @@ export function HeatingPanel({
       alive = false;
       clearInterval(timer);
     };
-  }, [layout]);
+  }, [layout, configure, revision]);
   function update(fn: (c: Config) => void) {
     setConfig((old) => {
       if (!old) return old;
@@ -204,24 +212,64 @@ export function HeatingPanel({
         <p>Chargement des thermostats…</p>
       ) : !configure ? (
         <>
-          <div className="thermostat-strip">
-            <div className="setpoint">
-              <span>Consigne globale</span>
-              <strong>
-                {config.target.toFixed(1)}
-                <small> °C</small>
-              </strong>
+          {editing && (
+            <ZoneDialog
+              {...editing}
+              rooms={layout.rooms
+                .filter((r) => editing.zone.room_ids.includes(r.id))
+                .map((r) => r.name)
+                .join(", ")}
+              close={(saved) => {
+                edit(null);
+                if (saved) {
+                  setMessage(editing.zone.name + " · Réglage enregistré");
+                  reload((n) => n + 1);
+                }
+              }}
+            />
+          )}
+          <div className="climate-head">
+            <div className="thermostat-strip">
+              <div className="setpoint">
+                <span>Consigne globale</span>
+                <strong>
+                  {config.target.toFixed(1)}
+                  <small> °C</small>
+                </strong>
+              </div>
+              <span>
+                {!config.enabled
+                  ? "En pause"
+                  : config.mode === "control"
+                    ? "Pilotage actif"
+                    : "Simulation"}
+              </span>
+              <button className="outline" onClick={onConfigure}>
+                <Icon name="Réglages" /> Régler
+              </button>
             </div>
-            <span>
-              {!config.enabled
-                ? "En pause"
-                : config.mode === "control"
-                  ? "Pilotage actif"
-                  : "Simulation"}
-            </span>
-            <button className="outline" onClick={onConfigure}>
-              Régler
-            </button>
+            <div className="thermal-summary">
+              <span>
+                Puissance actuelle{" "}
+                <b>
+                  {states.some((z) => z.power_available)
+                    ? (
+                        states.reduce((s, z) => s + z.power_watts, 0) / 1000
+                      ).toFixed(2)
+                    : "—"}{" "}
+                  kW
+                </b>
+              </span>
+              <span>
+                Besoin{" "}
+                <b>
+                  {(
+                    states.reduce((s, z) => s + z.demand_watts, 0) / 1000
+                  ).toFixed(2)}{" "}
+                  kW
+                </b>
+              </span>
+            </div>
           </div>
           {(config.schedule.length > 0 ||
             config.zones.some((z) => z.schedule.length)) && (
@@ -230,26 +278,6 @@ export function HeatingPanel({
               appliquée est affichée dans chaque zone.
             </p>
           )}
-          <div className="thermal-summary">
-            <span>
-              Chauffage{" "}
-              <b>
-                {(states.reduce((s, z) => s + z.power_watts, 0) / 1000).toFixed(
-                  2,
-                )}{" "}
-                kW
-              </b>
-            </span>
-            <span>
-              Besoin{" "}
-              <b>
-                {(
-                  states.reduce((s, z) => s + z.demand_watts, 0) / 1000
-                ).toFixed(2)}{" "}
-                kW
-              </b>
-            </span>
-          </div>
           {!config.zones.length && (
             <div className="empty">
               <h3>Aucune zone</h3>
@@ -259,111 +287,151 @@ export function HeatingPanel({
             </div>
           )}
           <div className="thermal-zones">
-            {states.map((z) => (
-              <article key={z.id} className={"thermal-zone " + z.state}>
-                <div className="zone-overview">
-                  <div className="zone-name">
-                    <h3>{z.name}</h3>
-                    <span className="zone-status">
-                      {labels[z.state] || z.state}
-                    </span>
-                  </div>
-                  <div className="zone-temperature">
-                    <strong>
-                      {z.temperature == null ? "—" : z.temperature.toFixed(1)}
-                      <small> °C</small>
-                    </strong>
-                    <span>
-                      Consigne <b>{z.target.toFixed(1)} °C</b>
-                    </span>
-                  </div>
-                  <div className="zone-demand">
-                    <span>Besoin</span>
-                    <strong>
-                      {Math.round(z.demand_watts)} <small>W</small>
-                    </strong>
-                  </div>
-                </div>
-                <p
-                  className={
-                    ["safe", "blocked"].includes(z.state)
-                      ? "zone-alert"
-                      : "muted"
-                  }
-                  role={
-                    ["safe", "blocked"].includes(z.state) ? "status" : undefined
-                  }
-                >
-                  {z.reason}
-                </p>
-                {z.forecast_temperature != null && (
-                  <div className="prediction-metrics">
-                    <span>
-                      Maintien estimé{" "}
-                      <b>{Math.round(z.maintenance_watts || 0)} W</b>
-                    </span>
-                    <span>
-                      Tendance{" "}
-                      <b>{(z.trend_c_per_hour || 0).toFixed(2)} °C/h</b>
-                    </span>
-                    <span>
-                      Prévision à {config.anticipation_minutes} min{" "}
-                      <b>{z.forecast_temperature.toFixed(1)} °C</b>
-                    </span>
-                  </div>
-                )}
-                {z.decisions.map((d) => (
-                  <div className="equipment-row" key={d.id}>
-                    <span>
-                      <strong>{d.name || d.id}</strong>
-                      <small>
-                        {decisions[d.status] || d.status}
-                        {d.preset ? " · " + d.preset : ""}
-                      </small>
-                      {d.reason && <small>{d.reason}</small>}
-                    </span>
-                    <b>{d.watts || 0} W</b>
-                    {d.error && (
-                      <span className="decision-error">{d.error}</span>
-                    )}
-                  </div>
-                ))}
-                <details className="disclosure">
-                  <summary>Mesures et calcul</summary>
-                  <dl className="technical-list">
-                    <div>
-                      <dt>Référence</dt>
-                      <dd>
-                        {sensors.find((s) => s.id === z.master_id)?.name ||
-                          "À sélectionner"}
-                      </dd>
+            {states.map((z) => {
+              const zone = config.zones.find((item) => item.id === z.id);
+              const base = zone?.target ?? config.target;
+              return (
+                <article key={z.id} className={"thermal-zone " + z.state}>
+                  <div className="zone-overview">
+                    <div className="zone-name">
+                      <h3>
+                        <Icon name="Thermostats" /> {z.name}
+                      </h3>
+                      <span className="zone-status">
+                        {labels[z.state] || z.state}
+                      </span>
                     </div>
-                    <div>
-                      <dt>Extérieur</dt>
-                      <dd>
-                        {z.weather.temperature == null
-                          ? "—"
-                          : z.weather.temperature.toFixed(1) + " °C"}
-                      </dd>
+                    <div className="zone-temperature">
+                      <strong>
+                        {z.temperature == null ? "—" : z.temperature.toFixed(1)}
+                        <small> °C</small>
+                      </strong>
+                      <span>
+                        Consigne active <b>{z.target.toFixed(1)} °C</b>
+                      </span>
                     </div>
-                    <div>
-                      <dt>Pertes estimées</dt>
-                      <dd>{z.loss_wk.toFixed(1)} W/°C</dd>
+                    <div className="zone-demand">
+                      <span>Besoin</span>
+                      <strong>
+                        {Math.round(z.demand_watts)} <small>W</small>
+                      </strong>
                     </div>
-                    <div>
-                      <dt>Calibration</dt>
-                      <dd>
-                        {z.learning_windows
-                          ? z.learning_windows + " fenêtres"
-                          : "Estimation initiale"}
-                      </dd>
+                  </div>
+                  {zone && (
+                    <div className="zone-actions">
+                      <button
+                        className="outline"
+                        aria-label={"Diminuer la consigne de " + zone.name}
+                        disabled={base <= 5}
+                        onClick={() => edit({ zone, config, delta: -0.5 })}
+                      >
+                        −
+                      </button>
+                      <button
+                        className="outline"
+                        onClick={() => edit({ zone, config, delta: 0 })}
+                      >
+                        Base · {base} °C
+                      </button>
+                      <button
+                        className="outline"
+                        aria-label={"Augmenter la consigne de " + zone.name}
+                        disabled={base >= 26}
+                        onClick={() => edit({ zone, config, delta: 0.5 })}
+                      >
+                        +
+                      </button>
+                      <button
+                        className="outline"
+                        onClick={() => edit({ zone, config, delta: 0 })}
+                      >
+                        Programmation
+                      </button>
                     </div>
-                  </dl>
-                  <p>{z.learning_reason}</p>
-                  {z.weather.error && <p>{z.weather.error}</p>}
-                </details>
-              </article>
-            ))}
+                  )}
+                  <p
+                    className={
+                      ["safe", "blocked"].includes(z.state)
+                        ? "zone-alert"
+                        : "muted"
+                    }
+                    role={
+                      ["safe", "blocked"].includes(z.state)
+                        ? "status"
+                        : undefined
+                    }
+                  >
+                    {z.reason}
+                  </p>
+                  {z.forecast_temperature != null && (
+                    <div className="prediction-metrics">
+                      <span>
+                        Maintien estimé{" "}
+                        <b>{Math.round(z.maintenance_watts || 0)} W</b>
+                      </span>
+                      <span>
+                        Tendance{" "}
+                        <b>{(z.trend_c_per_hour || 0).toFixed(2)} °C/h</b>
+                      </span>
+                      <span>
+                        Prévision à {config.anticipation_minutes} min{" "}
+                        <b>{z.forecast_temperature.toFixed(1)} °C</b>
+                      </span>
+                    </div>
+                  )}
+                  {z.decisions.map((d) => (
+                    <div className="equipment-row" key={d.id}>
+                      <span>
+                        <strong>{d.name || d.id}</strong>
+                        <small>
+                          {decisions[d.status] || d.status}
+                          {d.preset ? " · " + d.preset : ""}
+                        </small>
+                        {d.reason && <small>{d.reason}</small>}
+                      </span>
+                      <b>{d.watts || 0} W</b>
+                      {d.error && (
+                        <span className="decision-error">{d.error}</span>
+                      )}
+                    </div>
+                  ))}
+                  <details className="disclosure">
+                    <summary>Mesures et calcul</summary>
+                    <dl className="technical-list">
+                      <div>
+                        <dt>Référence</dt>
+                        <dd>
+                          {sensors.find((s) => s.id === z.master_id)?.name ||
+                            "À sélectionner"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Extérieur</dt>
+                        <dd>
+                          {z.weather.temperature == null
+                            ? "—"
+                            : z.weather.temperature.toFixed(1) + " °C"}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Pertes estimées</dt>
+                        <dd>{z.loss_wk.toFixed(1)} W/°C</dd>
+                      </div>
+                      <div>
+                        <dt>Calibration</dt>
+                        <dd>
+                          {z.learning_windows
+                            ? z.learning_windows + " fenêtres"
+                            : "Estimation initiale"}
+                        </dd>
+                      </div>
+                    </dl>
+                    <p>{z.learning_reason}</p>
+                    {z.weather.error && <p>{z.weather.error}</p>}
+                  </details>
+                </article>
+              );
+            })}
           </div>
           <p className="source-note">
             Météo :{" "}

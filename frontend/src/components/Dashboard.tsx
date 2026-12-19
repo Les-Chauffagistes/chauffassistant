@@ -1,3 +1,6 @@
+import { RoomTarget, ZoneDialog, Trend, useHeatingOverview } from "./Overview";
+import type { Config, Zone } from "../models/heating";
+import { Icon } from "./Icon";
 import { useState } from "react";
 import type { Installation, Equipment } from "../models/installation";
 export function PlugControls({
@@ -58,6 +61,13 @@ export function Dashboard({
   onHistory: (id: string, kind: string) => void;
 }) {
   const [selected, setSelected] = useState("");
+  const { data, error, refresh } = useHeatingOverview(busy);
+  const [dialog, open] = useState<{
+    zone: Zone;
+    config: Config;
+    delta: number;
+  } | null>(null);
+  const [saved, notice] = useState("");
   const inRoom = (items: Equipment[], kind: string, room: string) =>
     items.filter((e) =>
       layout.assignments.some(
@@ -112,7 +122,29 @@ export function Dashboard({
       </div>
     ));
   return (
-    <>
+    <div className="overview">
+      {error && <p role="alert">Thermostats indisponibles · {error}</p>}
+      {saved && (
+        <p role="status" className="notice">
+          {saved}
+        </p>
+      )}
+      {dialog && (
+        <ZoneDialog
+          {...dialog}
+          rooms={layout.rooms
+            .filter((r) => dialog.zone.room_ids.includes(r.id))
+            .map((r) => r.name)
+            .join(", ")}
+          close={(ok) => {
+            if (ok) {
+              refresh();
+              notice(dialog.zone.name + " · Réglage enregistré");
+            }
+            open(null);
+          }}
+        />
+      )}
       {layout.houses.length > 1 && (
         <label className="compact">
           Vue
@@ -129,6 +161,20 @@ export function Dashboard({
           </select>
         </label>
       )}
+      <Trend
+        sensors={sensors.filter(
+          (s) =>
+            !selected ||
+            layout.assignments.some(
+              (a) =>
+                a.kind === "sensor" &&
+                a.id === s.id &&
+                layout.rooms.some(
+                  (r) => r.id === a.room_id && r.house_id === selected,
+                ),
+            ),
+        )}
+      />
       {!layout.houses.length && (
         <section className="empty">
           <h2>Aucune maison</h2>
@@ -168,7 +214,9 @@ export function Dashboard({
                   return (
                     <article key={room.id} className="device room">
                       <div className="section-head">
-                        <h3>{room.name}</h3>
+                        <h3>
+                          <Icon name="Maisons" /> {room.name}
+                        </h3>
                         <span className="room-temperature">
                           {temps.length
                             ? (
@@ -204,9 +252,25 @@ export function Dashboard({
                           </span>
                         )}
                         <span>
-                          {machines.length} mineurs · {probes.length} capteurs
+                          {machines.length} mineur
+                          {machines.length > 1 ? "s" : ""} · {probes.length}{" "}
+                          capteur{probes.length > 1 ? "s" : ""}
                         </span>
                       </div>
+                      {data &&
+                        data.config.zones
+                          .filter((z) => z.room_ids.includes(room.id))
+                          .map((zone) => (
+                            <RoomTarget
+                              key={zone.id}
+                              zone={zone}
+                              heating={data}
+                              edit={(delta) => {
+                                notice("");
+                                open({ zone, config: data.config, delta });
+                              }}
+                            />
+                          ))}
                       <div className="room-equipment">
                         {equipment(machines, "miner")}
                         {equipment(probes, "sensor")}
@@ -239,6 +303,6 @@ export function Dashboard({
           </div>
         </section>
       )}
-    </>
+    </div>
   );
 }
