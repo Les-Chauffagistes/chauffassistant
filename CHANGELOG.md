@@ -1,5 +1,13 @@
 # Notes de version
 
+## [0.4.0](https://github.com/Les-Chauffagistes/chauffassistant/compare/v0.3.0...v0.4.0) (2026-12-19)
+
+
+### Fonctionnalités
+
+* **ui:** redesign dashboard, thermostats and settings with searchabl… ([be6d625](https://github.com/Les-Chauffagistes/chauffassistant/commit/be6d625e31f0656be97a7cec0e777516d0de7df2))
+* **ui:** redesign dashboard, thermostats and settings with searchable illustrated guides ([b3f5658](https://github.com/Les-Chauffagistes/chauffassistant/commit/b3f5658cc71e4a829149ed2e46c52dd180956c11))
+
 ## [0.3.0](https://github.com/Les-Chauffagistes/chauffassistant/compare/v0.2.0...v0.3.0) (2026-12-09)
 
 
