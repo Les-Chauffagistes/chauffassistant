@@ -165,12 +165,30 @@ async def test_modern_pause_requires_successful_grpc_trailer(grpc_status):
                 await driver.command("mining", {"mode": "stop"})
 
 
-@pytest.mark.parametrize("firmware", ["26.08-plus", "26.10-plus", "2026-10-19-0-46be68fe-26.10-plus"])
+@pytest.mark.parametrize(
+    "firmware",
+    [
+        "26.08-plus",
+        "26.10-plus",
+        "2026-10-19-0-46be68fe-26.10-plus",
+        "26.11.1-plus",
+        "2026-12-07-0-15edd583-26.11.1-plus",
+    ],
+)
 def test_modern_verified_braiins_versions_enable_control(firmware):
     driver = Braiins("127.0.0.1", "S19j Pro", firmware)
     assert driver.controlled and driver.modern
     assert driver.capabilities()["authenticate"]
     assert not driver.capabilities()["set_power_target"]  # Authentication still required.
+
+
+def test_braiins_graphql_firmware_overrides_initial_identity():
+    driver = Braiins("127.0.0.1", "Antminer S19j Pro", "BOSer")
+    assert not driver.controlled
+    driver.firmware = "2026-12-07-0-15edd583-26.11.1-plus"
+    assert driver.modern and driver.capabilities()["authenticate"]
+    driver.firmware = "26.11.2-plus"
+    assert not driver.modern and not driver.controlled
 
 
 def test_unknown_braiins_version_stays_read_only():
@@ -221,6 +239,98 @@ async def test_edit_active_preset_only_restarts_bosminer_while_running(running):
     })
     command, payload = driver.remote.await_args.args
     assert b"speed = 60" in payload
+    assert b"power_target = 300" in payload
     assert "mv /etc/bosminer.toml.chauff-editor /etc/bosminer.toml.eco" in command
     assert ("restart" in command) is running
     assert driver.active_preset == ("eco" if running else "")
+
+
+@pytest.mark.parametrize(
+    ("raw", "control", "defaults", "expected"),
+    [
+        (b"", None, {"speed": {"default": 100}}, 100),
+        (b"", None, None, 0),
+        (b"", {"speed": 65}, {"speed": {"default": 100}}, 65),
+        (b"[fan_control]\nspeed = 60", None, {"speed": {"default": 100}}, 60),
+    ],
+)
+async def test_s19j_editor_accepts_missing_fan_config(raw, control, defaults, expected):
+    from unittest.mock import AsyncMock
+
+    driver = Braiins("127.0.0.1", "Antminer S19j Pro", "26.11.1-plus")
+    limits = {
+        "indexNames": ["1", "2", "3"],
+        "frequency": {"min": 50, "max": 1300},
+        "voltage": {"min": 11.96, "max": 15.2},
+    }
+    driver.graph = AsyncMock(return_value={"bosminer": {"metadata": {"hashChain": limits}}})
+    driver.remote = AsyncMock(return_value=raw)
+    driver.config = AsyncMock(return_value=({"fanControl": control}, {"fanControl": defaults}))
+    assert (await driver.editor())["fan_percent"] == expected
+    driver.remote.assert_awaited_once_with("cat /etc/bosminer.toml")
+
+
+@pytest.mark.parametrize("existing", [True, False])
+async def test_braiins_sync_pool_creates_first_or_updates_primary_once(existing):
+    driver = Braiins("127.0.0.1", "Antminer S19j Pro", "26.11.1-plus")
+    desired = {"url": "stratum+tcp://pool.example:3333", "user": "worker", "password": "x"}
+    backup = dict(desired, id="2", enabled=True, user="backup")
+    pools = [dict(desired, id="1", enabled=True, user="old"), backup] if existing else []
+    writes = []
+
+    async def graph(query, variables=None):
+        if variables is None:
+            return {"bosminer": {"config": {"__typename": "BosminerConfig", "groups": [{"id": "0", "pools": pools}]}}}
+        writes.append(variables)
+        change = {"__typename": "PoolConfig"}
+        if existing:
+            assert "update(" in query and variables == dict(desired, group="0", pool="1")
+            pools[0].update(desired)
+            group = {"pool": {"update": change}}
+        else:
+            assert "addPool(" in query and variables == dict(desired, group="0")
+            pools.append(dict(desired, enabled=True, id="1"))
+            group = {"addPool": change}
+        return {"bosminer": {"config": {"group": group}}}
+
+    driver.graph = graph
+    assert await driver.sync_pool(desired, {}) == "applied"
+    assert await driver.sync_pool(desired, {}) == "unchanged"
+    assert len(writes) == 1
+    assert pools[1:] == ([backup] if existing else [])
+
+
+async def test_braiins_first_pool_requires_readback():
+    from unittest.mock import AsyncMock
+
+    driver = Braiins("127.0.0.1", "Antminer S19j Pro", "26.11.1-plus")
+    empty = {"__typename": "BosminerConfig", "groups": [{"id": "0", "pools": []}]}
+    added = {"group": {"addPool": {"__typename": "PoolConfig"}}}
+    driver.graph = AsyncMock(side_effect=[{"bosminer": {"config": c}} for c in (empty, added, empty)])
+    with pytest.raises(APIError, match="Pool relue"):
+        await driver.sync_pool({"url": "stratum+tcp://pool.example:3333", "user": "worker"}, {})
+
+
+@pytest.mark.parametrize("target", [0, 1000])
+async def test_manual_preset_omits_tuner_target(target):
+    import hashlib
+    import tomllib
+    from unittest.mock import AsyncMock, Mock
+
+    driver = Braiins("127.0.0.1", "Antminer S19j Pro", "26.11.1-plus")
+    raw = b'[autotuning]\nenabled = false\nmode = "power_target"\npower_target = 0\n'
+    driver.current = AsyncMock(return_value=(tomllib.loads(raw.decode()), raw))
+    driver.editor = AsyncMock(return_value={
+        "revision": hashlib.sha256(raw).hexdigest(), "boards": ["1"],
+        "frequency_min": 50, "frequency_max": 1300, "voltage_min": 11.96, "voltage_max": 15.2,
+    })
+    driver.resolve_preset = AsyncMock(side_effect=lambda document: document)
+    driver.validate_preset = Mock()
+    driver.remote = AsyncMock(return_value=raw)
+    await driver.save_editor({
+        "id": "heat-1000w", "fan_percent": 65, "enabled_boards": ["1"],
+        "frequency_mhz": 137.5, "voltage": 11.96, "tuner_enabled": False, "power_target": target,
+    })
+    saved = tomllib.loads(driver.remote.await_args.args[1].decode())
+    assert saved["autotuning"] == {"enabled": False}
+    assert saved["hash_chain_global"] == {"frequency": 137.5, "voltage": 11.96}

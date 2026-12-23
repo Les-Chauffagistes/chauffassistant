@@ -12,7 +12,9 @@ Le pilote `axeos` utilise l’API HTTP d’ESP-Miner/AxeOS. Les lectures ont ét
 
 Contrat officiel : [ESP-Miner v2.15.4 — OpenAPI](https://github.com/bitaxeorg/ESP-Miner/blob/v2.15.4/main/http_server/openapi.yaml).
 
-## Braiins 26.10-plus
+## Braiins 26.10-plus et 26.11.1-plus
+
+Le S19j Pro sous `2026-12-07-0-15edd583-26.11.1-plus` utilise le pilote moderne. La lecture de l’identité et de la configuration GraphQL a été vérifiée sur ce modèle. Le pilotage nécessite une authentification.
 
 Le S19j Pro avec firmware `2026-10-19-0-46be68fe-26.10-plus` est reconnu comme firmware moderne, comme 26.08-plus. Identité GraphQL, configuration, authentification et lecture SSH ont été vérifiées sur l’appareil local. Les commandes de modification restent couvertes par les tests ; aucune puissance, ventilation ou configuration du mineur n’a été changée pendant la validation. Les limites de puissance viennent des métadonnées du firmware ; elles ne sont pas remplacées par des valeurs forcées. Les firmwares inconnus restent en lecture seule.
 

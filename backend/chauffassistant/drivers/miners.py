@@ -200,8 +200,14 @@ class Braiins:
         self.http, self.ssh = None, None
         self.active_preset, self.ssh_error = "", ""
         self.last_change = None
-        self.controlled = firmware.endswith(("22.08.1-plus", "26.08-plus", "26.10-plus"))
-        self.modern = firmware.endswith(("26.08-plus", "26.10-plus"))
+
+    @property
+    def modern(self):
+        return self.firmware.endswith(("26.08-plus", "26.10-plus", "26.11.1-plus"))
+
+    @property
+    def controlled(self):
+        return self.modern or self.firmware.endswith("22.08.1-plus")
 
     async def close(self):
         if self.http:
@@ -752,12 +758,15 @@ class Braiins:
             document.get("autotuning", {}),
             document.get("fan_control", {}),
         )
+        # BOSer may return fanControl: null and provide only the firmware default.
+        if fan.get("speed") is None:
+            fan = (await self.resolve_preset(document))["fan_control"]
         return {
             "id": identifier,
             "revision": hashlib.sha256(raw).hexdigest(),
             "frequency_mhz": global_config.get("frequency", 0),
             "voltage": global_config.get("voltage", 0),
-            "fan_percent": fan.get("speed") or (await self.config())[0].get("fanControl", {}).get("speed", 0),
+            "fan_percent": fan.get("speed") or 0,
             "tuner_enabled": bool(tuner.get("enabled")),
             "power_target": tuner.get("power_target", 0),
             "frequency_min": metadata["frequency"]["min"],
@@ -826,11 +835,13 @@ class Braiins:
             chain.pop("frequency", None)
             chain.pop("voltage", None)
         tuner = document.setdefault("autotuning", {})
-        tuner.update(
-            enabled=bool(edit.get("tuner_enabled")),
-            mode="power_target",
-            power_target=edit.get("power_target", 0),
-        )
+        tuner["enabled"] = bool(edit.get("tuner_enabled"))
+        if tuner["enabled"]:
+            tuner.update(mode="power_target", power_target=edit["power_target"])
+        else:
+            # BOSminer validates the target even when tuning is disabled.
+            tuner.pop("power_target", None)
+            tuner.pop("mode", None)
         fan = document.setdefault("fan_control", {})
         fan.update(speed=edit["fan_percent"], min_fans=current.get("fan_control", {}).get("min_fans", 1))
         fan.pop("immersion_mode", None)
@@ -874,13 +885,13 @@ class Braiins:
         query = "query{bosminer{config{__typename ... on BosminerConfig{groups{id pools{id enabled url user password}}}}}}"
         config = (await self.graph(query))["bosminer"]["config"]
         require(
-            config.get("__typename") == "BosminerConfig"
-            and config.get("groups")
-            and config["groups"][0].get("pools"),
-            "Pool principale absente",
+            config.get("__typename") == "BosminerConfig" and config.get("groups"),
+            "Groupe de pools absent",
         )
         group = config["groups"][0]
-        primary = next((p for p in group["pools"] if p.get("enabled")), group["pools"][0])
+        pools = group.get("pools")
+        require(isinstance(pools, list), "Liste des pools indisponible")
+        primary = next((p for p in pools if p.get("enabled")), pools[0] if pools else None)
 
         def matches(p):
             return (
@@ -890,26 +901,42 @@ class Braiins:
                 and p.get("password", "") == pool.get("password", "")
             )
 
-        if matches(primary):
+        if primary is not None and matches(primary):
             return "unchanged"
-        mutation = "mutation($group:ID!,$pool:ID!,$url:String!,$user:String!,$password:String!){bosminer{config{group(id:$group){__typename ... on GroupConfigurator{pool(id:$pool){__typename ... on PoolConfigurator{update(enabled:true,url:$url,user:$user,password:$password){__typename}}}}}}}}"
-        result = await self.graph(
-            mutation,
-            {
-                "group": group["id"],
-                "pool": primary["id"],
-                "url": pool["url"],
-                "user": pool["user"],
-                "password": pool.get("password", ""),
-            },
-        )
+        variables = {
+            "group": group["id"],
+            "url": pool["url"],
+            "user": pool["user"],
+            "password": pool.get("password", ""),
+        }
+        if primary is None:
+            mutation = """
+                mutation($group:ID!, $url:String!, $user:String!, $password:String!) {
+                  bosminer { config { group(id:$group) { ... on GroupConfigurator {
+                    addPool(enabled:true, url:$url, user:$user, password:$password) { __typename }
+                  } } } }
+                }
+            """
+            result = await self.graph(mutation, variables)
+            change = result["bosminer"]["config"]["group"]["addPool"]
+        else:
+            variables["pool"] = primary["id"]
+            mutation = """
+                mutation($group:ID!, $pool:ID!, $url:String!, $user:String!, $password:String!) {
+                  bosminer { config { group(id:$group) { ... on GroupConfigurator {
+                    pool(id:$pool) { ... on PoolConfigurator {
+                      update(enabled:true, url:$url, user:$user, password:$password) { __typename }
+                    } }
+                  } } } }
+                }
+            """
+            result = await self.graph(mutation, variables)
+            change = result["bosminer"]["config"]["group"]["pool"]["update"]
+        require(change["__typename"] == "PoolConfig", "Pool refusée")
+        groups = (await self.graph(query))["bosminer"]["config"]["groups"]
+        confirmed = next((g["pools"] for g in groups if g["id"] == group["id"]), [])
         require(
-            result["bosminer"]["config"]["group"]["pool"]["update"]["__typename"] == "PoolConfig",
-            "Pool refusée",
-        )
-        confirmed = (await self.graph(query))["bosminer"]["config"]["groups"][0]["pools"]
-        require(
-            any(p["id"] == primary["id"] and matches(p) for p in confirmed),
+            any((primary is None or p["id"] == primary["id"]) and matches(p) for p in confirmed),
             "Pool relue différente de la demande",
             502,
         )

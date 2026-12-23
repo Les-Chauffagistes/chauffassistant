@@ -117,8 +117,6 @@ class Devices:
                 driver.firmware = (
                     identity.get("bos", {}).get("info", {}).get("version", {}).get("full") or firmware
                 )
-                driver.controlled = driver.firmware.endswith(("22.08.1-plus", "26.08-plus", "26.10-plus"))
-                driver.modern = driver.firmware.endswith(("26.08-plus", "26.10-plus"))
             except asyncio.CancelledError:
                 await driver.close()
                 raise
