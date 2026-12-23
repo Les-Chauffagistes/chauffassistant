@@ -13,14 +13,7 @@ import type {
   Profile,
 } from "../models/heating";
 import { ScheduleEditor } from "./ScheduleEditor";
-const labels: Record<string, string> = {
-  off: "En pause",
-  blocked: "À configurer",
-  safe: "Sécurité",
-  observe: "Simulation",
-  holding: "À température",
-  heating: "En chauffe",
-};
+import { ZoneReading, zoneLabel, minerReading } from "./ZoneReading";
 const decisions: Record<string, string> = {
   suggested: "Proposé",
   applied: "Appliqué",
@@ -263,10 +256,12 @@ export function HeatingPanel({
               <span>
                 Besoin{" "}
                 <b>
-                  {(
-                    states.reduce((s, z) => s + z.demand_watts, 0) / 1000
-                  ).toFixed(2)}{" "}
-                  kW
+                  {states.some((z) => z.demand_watts == null)
+                    ? "Calcul suspendu"
+                    : (
+                        states.reduce((s, z) => s + (z.demand_watts ?? 0), 0) /
+                        1000
+                      ).toFixed(2) + " kW"}
                 </b>
               </span>
             </div>
@@ -297,9 +292,7 @@ export function HeatingPanel({
                       <h3>
                         <Icon name="Thermostats" /> {z.name}
                       </h3>
-                      <span className="zone-status">
-                        {labels[z.state] || z.state}
-                      </span>
+                      <span className="zone-status">{zoneLabel(z)}</span>
                     </div>
                     <div className="zone-temperature">
                       <strong>
@@ -313,10 +306,17 @@ export function HeatingPanel({
                     <div className="zone-demand">
                       <span>Besoin</span>
                       <strong>
-                        {Math.round(z.demand_watts)} <small>W</small>
+                        {z.demand_watts == null
+                          ? "Calcul suspendu"
+                          : Math.round(z.demand_watts) + " W"}
                       </strong>
                     </div>
                   </div>
+                  <ZoneReading
+                    zone={z}
+                    sensor={sensors.find((s) => s.id === z.master_id)}
+                    simulation={config.mode === "observe"}
+                  />
                   {zone && (
                     <div className="zone-actions">
                       <button
@@ -349,20 +349,22 @@ export function HeatingPanel({
                       </button>
                     </div>
                   )}
-                  <p
-                    className={
-                      ["safe", "blocked"].includes(z.state)
-                        ? "zone-alert"
-                        : "muted"
-                    }
-                    role={
-                      ["safe", "blocked"].includes(z.state)
-                        ? "status"
-                        : undefined
-                    }
-                  >
-                    {z.reason}
-                  </p>
+                  {z.state !== "waiting_sensor" && (
+                    <p
+                      className={
+                        ["safe", "blocked"].includes(z.state)
+                          ? "zone-alert"
+                          : "muted"
+                      }
+                      role={
+                        ["safe", "blocked"].includes(z.state)
+                          ? "status"
+                          : undefined
+                      }
+                    >
+                      {z.reason}
+                    </p>
+                  )}
                   {z.forecast_temperature != null && (
                     <div className="prediction-metrics">
                       <span>
@@ -379,22 +381,41 @@ export function HeatingPanel({
                       </span>
                     </div>
                   )}
-                  {z.decisions.map((d) => (
-                    <div className="equipment-row" key={d.id}>
-                      <span>
-                        <strong>{d.name || d.id}</strong>
-                        <small>
-                          {decisions[d.status] || d.status}
-                          {d.preset ? " · " + d.preset : ""}
-                        </small>
-                        {d.reason && <small>{d.reason}</small>}
-                      </span>
-                      <b>{d.watts || 0} W</b>
-                      {d.error && (
-                        <span className="decision-error">{d.error}</span>
-                      )}
-                    </div>
-                  ))}
+                  {z.decisions.map((d) => {
+                    const miner = miners.find((m) => m.id === d.id);
+                    const waiting =
+                      z.demand_watts === null && d.status === "waiting";
+                    return (
+                      <div className="equipment-row miner-reading" key={d.id}>
+                        <span>
+                          <strong>{d.name || d.id}</strong>
+                          <small className="miner-live">
+                            {minerReading(miner)}
+                          </small>
+                          <small>
+                            Thermostat ·{" "}
+                            <span>
+                              {waiting
+                                ? "Aucune nouvelle commande"
+                                : decisions[d.status] || d.status}
+                            </span>
+                            {d.preset ? " · " + d.preset : ""}
+                            {!waiting &&
+                            !["manual", "offline", "error", "blocked"].includes(
+                              d.status,
+                            ) &&
+                            d.watts != null
+                              ? " · " + Math.round(d.watts) + " W"
+                              : ""}
+                          </small>
+                          {d.reason && <small>{d.reason}</small>}
+                          {d.error && (
+                            <small className="decision-error">{d.error}</small>
+                          )}
+                        </span>
+                      </div>
+                    );
+                  })}
                   <details className="disclosure">
                     <summary>Mesures et calcul</summary>
                     <dl className="technical-list">

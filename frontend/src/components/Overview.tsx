@@ -1,3 +1,4 @@
+import { zoneLabel } from "./ZoneReading";
 import { useEffect, useRef, useState } from "react";
 import type { Config, State, Zone } from "../models/heating";
 import type { Equipment } from "../models/installation";
@@ -37,14 +38,6 @@ export function useHeatingOverview(refreshing: boolean) {
   }, [refreshing, revision]);
   return { data, error, refresh: () => reload((v) => v + 1) };
 }
-const modes: Record<string, string> = {
-  off: "En pause",
-  blocked: "À configurer",
-  safe: "Sécurité",
-  observe: "Simulation",
-  holding: "À température",
-  heating: "En chauffe",
-};
 export function RoomTarget({
   zone,
   heating,
@@ -63,7 +56,9 @@ export function RoomTarget({
         <span>
           {!zone.enabled || !heating.config.enabled
             ? "En pause"
-            : (modes[state?.state ?? ""] ?? "En attente")}
+            : state
+              ? zoneLabel(state)
+              : "En attente"}
         </span>
       </div>
       <div className="target-buttons">

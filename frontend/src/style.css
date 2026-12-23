@@ -464,3 +464,13 @@ input:not([type="range"]), select, textarea { background-color: var(--bg-main); 
 .guide-article h2{font-size:1.28rem}
 .guide-steps li{gap:10px}
 }
+
+.thermal-zone .zone-reading{margin:14px 0;padding:12px 14px;background:var(--bg-main);border-radius:12px;color:var(--text-muted);font-size:.875rem;overflow-wrap:anywhere}
+.thermal-zone .zone-reading p{margin:6px 0 0;color:var(--text-main)}
+.thermal-zone .zone-reading b{display:block;color:var(--accent);margin-top:5px}
+.waiting_sensor .zone-reading{border-left:3px solid var(--accent)}
+.waiting_sensor .zone-status{color:var(--accent)}
+.thermal-zone.waiting_sensor .zone-demand strong{color:var(--accent);font-size:.95rem}
+.thermal-zone .miner-reading>span{display:grid;gap:4px;overflow-wrap:anywhere;min-width:0}
+.thermal-zone .miner-reading .miner-live{color:var(--text-main);font-size:.875rem}
+.climate-head .thermal-summary b{white-space:normal}

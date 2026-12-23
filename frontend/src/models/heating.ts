@@ -53,9 +53,11 @@ export type Decision = {
   error?: string;
 };
 export type State = {
-  maintenance_watts?: number;
-  raw_demand_watts?: number;
-  trend_c_per_hour?: number;
+  sensor_last_seen?: string | null;
+  sensor_timeout_seconds?: number;
+  maintenance_watts?: number | null;
+  raw_demand_watts?: number | null;
+  trend_c_per_hour?: number | null;
   forecast_temperature?: number | null;
   id: string;
   name: string;
@@ -65,7 +67,7 @@ export type State = {
   master_id: string;
   state: string;
   reason: string;
-  demand_watts: number;
+  demand_watts: number | null;
   power_watts: number;
   power_available: boolean;
   loss_wk: number;

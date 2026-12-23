@@ -193,3 +193,24 @@ test('thermostat shortcut and settings search',async({page,scenario})=>{
  await page.locator('.settings-nav button').click()
  await expect(page.getByRole('heading',{name:'Réglages / Capteurs'})).toBeVisible()
 })
+
+test('stale room reading keeps mining distinct from thermostat commands',async({page,scenario})=>{
+ const instant=Date.now()
+ await page.clock.setFixedTime(new Date(instant))
+ await page.route('**/api/v1/heating',route=>route.fulfill({json:{config:{...scenario.heating,mode:'control'},zones:[{
+ id:'day',name:'Pièces de vie',master_id:'s1',state:'waiting_sensor',target:20,temperature:15.7,demand_watts:null,power_watts:550,
+ sensor_last_seen:new Date(instant-47*60000).toISOString(),sensor_timeout_seconds:3600,
+ decisions:[{id:'m1',name:'S9 · Séjour',status:'waiting',watts:550}],weather:{temperature:null},loss_wk:12
+ }]}}))
+ await page.goto('/')
+ await expect(page.locator('.target-box').first()).toContainText('En attente du capteur')
+ await page.locator('.main-nav').getByRole('button',{name:'Thermostats'}).click()
+ await expect(page.locator('.zone-status')).toHaveText('En attente du capteur')
+ await expect(page.locator('.zone-reading')).toContainText('47 min')
+ await expect(page.locator('.zone-reading')).toContainText('demande d’arrêt de sécurité dans 13 min')
+ await expect(page.locator('.zone-demand')).toContainText('Calcul suspendu')
+ await expect(page.locator('.thermal-summary')).toContainText('Calcul suspendu')
+ await expect(page.locator('.miner-live')).toContainText('En minage · 5,8 TH/s')
+ await expect(page.locator('.miner-reading')).toContainText('Aucune nouvelle commande')
+ await expect.poll(()=>page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true)
+})

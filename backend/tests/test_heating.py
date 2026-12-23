@@ -183,7 +183,11 @@ async def test_extended_sensor_timeout_holds_power_then_stops(tmp_path):
     engine.config = config
 
     await engine.tick(base + timedelta(minutes=59))
-    assert engine.states[0]["state"] == "holding"
+    assert engine.states[0]["state"] == "waiting_sensor"
+    assert engine.states[0]["sensor_last_seen"] == stamp(base)
+    assert engine.states[0]["sensor_timeout_seconds"] == 3600
+    assert engine.states[0]["demand_watts"] is None
+    assert "reason" not in engine.states[0]["decisions"][0]
     assert engine.states[0]["decisions"][0]["status"] == "waiting"
     assert not miners.commands
 

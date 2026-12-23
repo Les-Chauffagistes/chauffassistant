@@ -411,6 +411,8 @@ class Heating:
                 "master_id": identifier,
                 "time": stamp(at),
                 "target": target,
+                "sensor_last_seen": last_seen or None,
+                "sensor_timeout_seconds": self.sensor_timeout,
                 "temperature": temperature if fresh else None,
                 "state": "off",
                 "reason": "Thermostat désactivé",
@@ -449,7 +451,8 @@ class Heating:
                     else:
                         holding_for_sensor = True
                         state.update(
-                            state="holding", reason="Mesure ancienne : réglage maintenu en attendant le capteur"
+                            state="waiting_sensor",
+                            reason="La sonde de référence ne transmet plus de température récente.",
                         )
                 else:
                     state["weather"] = await self.weather.fetch(zone["house_id"], building, at)
@@ -537,7 +540,7 @@ class Heating:
                     decision["status"] = "offline"
                 elif holding_for_sensor:
                     decision.update(
-                        watts=miner["status"].get("power_watts", 0), status="waiting", reason=state["reason"]
+                        watts=miner["status"].get("power_watts", 0), status="waiting"
                     )
                     if config["mode"] == "control" and self.supported(miner):
                         self.owned[miner["id"]] = zone["id"]
@@ -585,6 +588,8 @@ class Heating:
                 self.regulators.pop(zone["id"], None)
                 if zone["id"] in self.models:
                     self.models[zone["id"]]["points"] = []
+            if holding_for_sensor:
+                state.update(demand_watts=None, raw_demand_watts=None, maintenance_watts=None, trend_c_per_hour=None)
             if active:
                 self.installation.append(
                     [

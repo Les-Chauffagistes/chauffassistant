@@ -187,7 +187,7 @@ const advanced: Record<string, { title: string; text: string }[]> = {
     },
     {
       title: "États et décisions",
-      text: "Simulation : décisions proposées uniquement. En chauffe : le système demande de la puissance. À température : maintien autour de la consigne. En pause : zone ou régulation désactivée. Sécurité : une condition bloque le pilotage. Les décisions par mineur indiquent si la commande est appliquée, stable, temporisée, en erreur ou bloquée.",
+      text: "Simulation : décisions proposées uniquement. En chauffe : le système demande de la puissance. À température : maintien autour de la consigne. En attente du capteur : le calcul est suspendu car la température est ancienne. Le délai affiché concerne la sonde de la zone. La ligne En minage indique le débit réellement rapporté par le mineur. En pause : zone ou régulation désactivée. Sécurité : une condition bloque le pilotage. Les décisions par mineur indiquent si la commande est appliquée, stable, temporisée, en erreur ou bloquée.",
     },
     {
       title: "Météo et apprentissage",
